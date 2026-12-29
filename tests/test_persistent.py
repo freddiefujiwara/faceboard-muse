@@ -158,10 +158,10 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         for listener in listeners:
             listener.aclose.assert_awaited_once()
         self.assertFalse(bridge.active)
-        # Each call: 接続中… on press (通話中 only after ready, which
-        # this mock invoke never signals), cleared at the end.
+        # State (接続中…/通話中) never goes through the caption:
+        # bridge.update is only the end-of-call clear.
         self.assertEqual([c.args for c in bridge.update.call_args_list],
-                         [('接続中…',),('',),('接続中…',),('',)])
+                         [('',),('',)])
         self.assertEqual([c.kwargs['manual'] for c in invoke.await_args_list],
                          [True,True])
         # idle/待機中 while waiting (registration), 接続中… after the
@@ -185,8 +185,9 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
             await on_ready()
         with self.assertLogs(level='INFO') as logs:
             await listen(bridge,Mock(),ButtonDetector(),Mock(side_effect=listeners),invoke)
+        # Status updates do not touch the caption at all.
         self.assertEqual([c.args for c in bridge.update.call_args_list],
-                         [('接続中…',),('通話中',),('',)])
+                         [('',)])
         self.assertEqual([c.args for c in bridge.client.set_status.call_args_list],
                          [('idle','待機中'),('speaking','接続中…'),
                           ('speaking','通話中'),('idle','待機中'),('idle','待機中')])

@@ -1,6 +1,7 @@
 """Caption state and local HTTP transport."""
 import asyncio
 import http.client
+import time
 import json
 import unicodedata
 
@@ -67,18 +68,34 @@ class FaceboardClient:
 
 
 class Bridge:
-    def __init__(self, client, retry_delay=0.25):
+    """Transcript caption only.
+
+    Call state (接続中…/通話中/待機中) is shown through POST /status
+    by the persistent loop, never through this caption: putting the
+    state here replaced the subtitle and made it flicker
+    (ピロピロ) between state and transcript.
+    """
+
+    def __init__(self, client, retry_delay=0.25, min_interval=0.12):
         self.client = client
         self.retry_delay = retry_delay
+        self.min_interval = min_interval
         self.response_id = None
         self.active = False
         self.finished = False
         self.text = ''
         self.changed = asyncio.Event()
         self.stopped = False
+        self._pending_reset = False
+        self._published = None
+        self._published_at = None
+        self._flush = False
 
     def update(self, text):
-        self.text = clean(text)
+        text = clean(text)
+        if text == self.text:
+            return  # Same caption: do not redraw (flicker).
+        self.text = text
         self.changed.set()
 
     def on_event(self, event):
@@ -88,21 +105,37 @@ class Bridge:
             self.response_id = event.response_id
             self.active = True
             self.finished = False
-            self.update('')
+            # Keep the previous caption on screen until the new
+            # response produces text: clearing here inserted an
+            # empty flash between sentences.
+            self._pending_reset = True
         elif name == 'PlaybackFlushed':
             if self.active and self.response_id in event.response_ids:
                 self.active = False
-                self.update('')
+                # Keep the final caption; the call loop clears it
+                # when the call ends.
         elif name in ('TranscriptDelta', 'TranscriptDone', 'ResponseDone'):
             if not self.active or event.response_id != self.response_id:
                 return
             if name == 'ResponseDone':
                 if event.status not in ('completed', None):
                     self.active = False
-                    self.update('')
             elif not self.finished:
                 if name == 'TranscriptDone':
                     self.finished = True
+                    self._pending_reset = False
+                    # The final sentence bypasses the coalescing
+                    # interval so it is shown in full, not swallowed
+                    # by the end-of-call clear.
+                    self._flush = True
+                    self.update(event.text)
+                    self.changed.set()
+                elif self._pending_reset:
+                    self._pending_reset = False
+                    self.update(event.text)
+                elif event.text.startswith(self.text) and self.text:
+                    # Cumulative snapshot delta: replace, do not
+                    # append (that showed 何か気づ何か気づ duplicates).
                     self.update(event.text)
                 else:
                     self.update(self.text + event.text)
@@ -111,6 +144,7 @@ class Bridge:
         self.stopped = True
         if clear:
             self.update('')
+            self.changed.set()
         else:
             self.changed.set()
 
@@ -119,12 +153,29 @@ class Bridge:
 
     async def run(self):
         # Retry the latest value, never a stale queued transcript.
+        # Coalesce rapid delta updates for min_interval so the
+        # caption does not blink on every token, and never publish
+        # the same caption twice.
         while True:
             await self.changed.wait()
+            # Publish immediately when the last publish is old
+            # enough; only rapid-fire updates wait out the interval
+            # and coalesce into the latest text.
+            if self._published_at is not None and not self._flush:
+                wait = self.min_interval - (time.monotonic() - self._published_at)
+                if wait > 0:
+                    await asyncio.sleep(wait)
             self.changed.clear()
+            self._flush = False
+            send, args = self.publication()
+            if args == self._published:
+                if self.stopped:
+                    return
+                continue
             try:
-                send, args = self.publication()
                 await asyncio.to_thread(send, *args)
+                self._published = args
+                self._published_at = time.monotonic()
             except (OSError, http.client.HTTPException, FaceboardError):
                 if self.stopped:
                     raise FaceboardError('Caption delivery failed') from None

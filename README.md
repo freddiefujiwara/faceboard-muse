@@ -115,7 +115,16 @@ call and stopped with it: reusing a stopped session, or holding an
 idle transport open, is not a safe SDK contract. Press, detect,
 ready, and `no_speech` timestamps are logged as
 `faceboard-muse timing event=... at=... manual=...` lines, which
-systemd captures in the journal. Registering the
+systemd captures in the journal. The overlay caption carries the
+transcript only: state (接続中…/通話中/待機中) goes through
+`POST /status`, so a state update never replaces the subtitle.
+Caption updates do not flicker: the previous sentence stays until
+the next one has text (no empty flash), cumulative transcript
+deltas replace instead of duplicating, rapid updates coalesce
+(120 ms) with the final `TranscriptDone` text published
+immediately in full, and the same caption is never redrawn.
+Caption size/contrast/position are rendered by Faceboard's overlay
+CSS, not by this app. Registering the
 microphone removes earlier microphone registrations (including the
 legacy `mic` id and any other button with the microphone icon)
 through the overlay API, so only one microphone button is shown. If

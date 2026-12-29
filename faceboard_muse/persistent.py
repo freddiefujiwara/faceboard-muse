@@ -189,12 +189,12 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                 # The VM lookup and Noise transport take time after a
                 # press, so show 接続中… first and switch to
                 # speaking/通話中 only once the transport is ready.
-                # Transcript events then replace the overlay caption.
-                bridge.update('接続中…')
+                # State goes through POST /status only; the overlay
+                # caption is the transcript alone, so a state update
+                # never replaces or clears the subtitle.
                 await show_status(client, 'speaking', '接続中…')
 
                 async def on_ready():
-                    bridge.update('通話中')
                     await show_status(client, 'speaking', '通話中')
 
                 try:
