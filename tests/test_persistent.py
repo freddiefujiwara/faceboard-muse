@@ -56,9 +56,11 @@ class TestOverlay(unittest.TestCase):
         # screen changed, reject otherwise.
         with patch.object(self.client,'screen',side_effect=['a']),patch.object(self.client,'request',return_value=(200,b'')) as request:
             self.client.set_status('speaking','通話中')
-            # buttons:[] clears old-style screen answer buttons so
-            # they do not show next to the overlay microphone.
-            request.assert_called_with('POST','/status',{'id':'a','face':{'state':'speaking'},'caption':'通話中','buttons':[]})
+            # /status accepts only id/face/caption: sending buttons
+            # is rejected with HTTP 400, and the screen's normal
+            # answer buttons must never be cleared from here.
+            request.assert_called_with('POST','/status',{'id':'a','face':{'state':'speaking'},'caption':'通話中'})
+            self.assertNotIn('buttons',request.call_args.args[2])
         with patch.object(self.client,'screen',side_effect=['a','b']),patch.object(self.client,'request',side_effect=[(409,b''),(200,b'')]) as request:
             self.client.set_status('idle','待機中')
             self.assertEqual(request.call_args.args[2]['id'],'b')

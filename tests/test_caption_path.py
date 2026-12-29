@@ -48,11 +48,14 @@ class FakeOverlayClient(OverlayClient):
             return 200, json.dumps(
                 {'screen': {'id': 'screen-1'}}).encode()
         if method == 'POST' and path == '/status':
+            # Mirror real Faceboard: only id/face/caption are
+            # accepted; anything else (e.g. buttons) is HTTP 400,
+            # and normal answer buttons are never cleared here.
+            if not set(payload) <= {'id', 'face', 'caption'}:
+                return 400, b'{}'
             self.events.append(
                 ('status', payload['face']['state'], payload['caption']))
-            # Old-style screen answer buttons are cleared, not left
-            # next to the overlay microphone.
-            self.events.append(('screen_buttons', payload['buttons']))
+            self.events.append(('status_keys', tuple(sorted(payload))))
             return 200, b'{}'
         if method == 'POST' and path == '/overlay':
             if 'buttons' in payload:
@@ -164,9 +167,9 @@ class TestCaptionPath(unittest.IsolatedAsyncioTestCase):
                                     ('status', 'speaking', '通話中'),
                                     ('status', 'idle', '待機中'),
                                     ('status', 'idle', '待機中')])
-        self.assertTrue(all(event == ('screen_buttons', [])
+        self.assertTrue(all('buttons' not in event[1]
                             for event in client.events
-                            if event[0] == 'screen_buttons'))
+                            if event[0] == 'status_keys'))
         speaking = client.events.index(('status', 'speaking', '通話中'))
         self.assertLess(speaking, first_caption)
 

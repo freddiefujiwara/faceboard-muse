@@ -32,7 +32,7 @@ try{
   await once(server.stdout,'data');
   await show('start');
   const previous=JSON.parse(readFileSync(process.env.FACEBOARD_AVATAR_BOARD,'utf8'));
-  const stale=await fetch(base+'/overlay',{method:'POST',headers,body:JSON.stringify({caption:'stale caption',avatar:previous,buttons:[{id:'microphone',label:'Previous mic',enabled:false}]})});
+  const stale=await fetch(base+'/overlay',{method:'POST',headers,body:JSON.stringify({caption:'stale caption',avatar:previous,buttons:[{id:'microphone',label:'Previous mic',enabled:false},{id:'mic',label:'mic',icon:'microphone',enabled:true},{id:'old',label:'マイク',icon:'microphone',enabled:true},{id:'keep',label:'Keep',enabled:true}]})});
   assert.equal(stale.status,200);
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
   const page=await browser.newPage();
@@ -43,10 +43,26 @@ try{
     assert.equal((await overlay()).caption,null);
     assert.equal((await overlay()).avatar,null);
     assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').icon,'microphone');
+    // Exactly one microphone: legacy registrations are removed via
+    // the overlay API, unrelated overlay buttons are kept, and the
+    // screen's normal answer buttons are never cleared.
+    assert.equal((await overlay()).buttons.filter(b=>b.icon==='microphone').length,1);
+    assert.ok((await overlay()).buttons.some(b=>b.id==='keep'));
+    assert.deepEqual((await screen()).screen.buttons,example.buttons);
+    await page.getByRole('button',{name:'はい',exact:true}).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'いいえ',exact:true}).waitFor({state:'visible'});
+    // Waiting: idle/待機中 via POST /status (id/face/caption only,
+    // accepted with HTTP 200 by real Faceboard).
+    await waitFor(async()=> (await screen()).screen.face.state==='idle'&&(await screen()).screen.caption==='待機中');
     const mic=page.getByRole('button',{name:'マイク',exact:true});
     await mic.click();
     await waitFor(async()=> (await overlay()).caption==='テスト発話 '+i);
     assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').enabled,false);
+    // During the call: speaking/通話中 on the screen, answer
+    // buttons still present.
+    assert.equal((await screen()).screen.face.state,'speaking');
+    assert.equal((await screen()).screen.caption,'通話中');
+    assert.deepEqual((await screen()).screen.buttons,example.buttons);
     await waitFor(async()=>Boolean((await overlay()).avatar));
     await page.locator('#mini-board').waitFor({state:'visible'});
     const before=await overlay();
@@ -58,14 +74,18 @@ try{
     assert.equal((await screen()).screen.id,'during-'+i);
     await show('finish-'+i);
     await waitFor(async()=> (await overlay()).avatar===null);
+    // After the call: back to idle/待機中, answer buttons intact.
+    await waitFor(async()=> (await screen()).screen.face.state==='idle'&&(await screen()).screen.caption==='待機中');
+    assert.deepEqual((await screen()).screen.buttons,example.buttons);
+    await page.getByRole('button',{name:'はい',exact:true}).waitFor({state:'visible'});
     await page.locator('#mini-board').waitFor({state:'hidden'});
   }
   const [code]=await once(adapter,'exit');
   assert.equal(code,0);
-  assert.deepEqual((await overlay()).buttons,[]);
+  assert.deepEqual((await overlay()).buttons,[{id:'keep',label:'Keep',enabled:true}]);
   assert.equal((await overlay()).caption,null);
   assert.equal((await overlay()).avatar,null);
-  console.log('PASS: real Faceboard overlay, two browser microphone presses, two mock calls, idle rearm, caption and UI speaking avatar across board changes, avatar hidden at end, no Muse hardware');
+  console.log('PASS: real Faceboard overlay, /status 200 speaking/idle, one microphone, answer buttons kept, two browser microphone presses, two mock calls, idle rearm, caption and UI speaking avatar across board changes, avatar hidden at end, no Muse hardware');
 } finally{
   if(browser)await browser.close();
   if(adapter&&adapter.exitCode===null){adapter.kill();await once(adapter,'exit');}
