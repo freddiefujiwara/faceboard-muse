@@ -71,7 +71,11 @@ The microphone and caption live in the Faceboard `/overlay`, not in the
 screen answer buttons. The microphone button is
 `{"id":"microphone","label":"マイク","icon":"microphone","enabled":true}`
 (with `enabled:false` during a call), as supported by Faceboard #25
-(compact overlay controls).
+(compact overlay controls). Faceboard #25 draws `icon:"microphone"` as
+an icon-only (🎤) button; the label is only the accessible name and is
+not shown as text. After a press the screen shows speaking/通話中 (not
+waiting), transcript events update the overlay caption, and the screen
+returns to idle/待機中 when the call ends.
 
 Add `--wake-word` to listen for Hey Muse and the button at the same time.
 

@@ -1,8 +1,9 @@
 """Regression test for the path verified on real hardware on 2026-12-29.
 
-Microphone button press -> VoiceCall(on_event=bridge.on_event) ->
-TranscriptDelta/TranscriptDone -> Faceboard overlay caption, with the
-microphone button disabled during the call and re-armed afterwards.
+Microphone button press -> speaking/通話中 (not waiting) ->
+VoiceCall(on_event=bridge.on_event) -> TranscriptDelta/TranscriptDone
+-> Faceboard overlay caption, with the icon-only microphone button
+disabled during the call and re-armed afterwards (idle/待機中).
 All speech text here is dummy data; no Muse call is made.
 """
 import asyncio
@@ -36,10 +37,21 @@ class FakeOverlayClient(OverlayClient):
             return 200, json.dumps(
                 {'id': 'microphone'} if pressed else {'reason': 'timeout'}
             ).encode()
+        if method == 'GET' and path == '/state':
+            return 200, json.dumps(
+                {'screen': {'id': 'screen-1'}}).encode()
+        if method == 'POST' and path == '/status':
+            self.events.append(
+                ('status', payload['face']['state'], payload['caption']))
+            return 200, b'{}'
         if method == 'POST' and path == '/overlay':
             if 'buttons' in payload:
                 self.buttons = payload['buttons']
                 mic = [b for b in self.buttons if b['id'] == 'microphone']
+                if mic:
+                    # Icon-only (🎤) button: Faceboard #25 draws the
+                    # icon and keeps the label as accessible name only.
+                    self.events.append(('mic_icon', mic[0].get('icon')))
                 self.events.append(
                     ('mic', mic[0]['enabled'] if mic else None))
             if 'caption' in payload:
@@ -108,26 +120,36 @@ class TestCaptionPath(unittest.IsolatedAsyncioTestCase):
             await worker
 
         self.assertEqual(len(calls), 1)
-        captions = [value for kind, value in client.events
-                    if kind == 'caption' and value]
+        captions = [event[1] for event in client.events
+                    if event[0] == 'caption' and event[1]]
         self.assertIn('テスト', captions)
         self.assertIn('テスト発話です。', captions)
         # Order: mic armed, pressed, mic disabled for the call, caption
         # published, mic re-armed for the next press, removed at shutdown.
-        mic_states = [value for kind, value in client.events if kind == 'mic']
+        mic_states = [event[1] for event in client.events
+                      if event[0] == 'mic']
         self.assertEqual(mic_states[0], True)
         self.assertIn(False, mic_states)
         self.assertLess(mic_states.index(False),
                         len(mic_states) - 1 - mic_states[::-1].index(True))
         self.assertEqual(mic_states[-1], None)
         first_caption = next(
-            i for i, (kind, value) in enumerate(client.events)
-            if kind == 'caption' and value == 'テスト発話です。')
+            i for i, event in enumerate(client.events)
+            if event == ('caption', 'テスト発話です。'))
         disabled = next(
             i for i, event in enumerate(client.events)
             if event == ('mic', False))
         self.assertLess(disabled, first_caption)
         self.assertIsNone(client.caption)
+        # Icon-only microphone, speaking/通話中 during the call (before
+        # the transcript), idle/待機中 after it.
+        self.assertIn(('mic_icon', 'microphone'), client.events)
+        statuses = [event for event in client.events
+                    if event[0] == 'status']
+        self.assertEqual(statuses, [('status', 'speaking', '通話中'),
+                                    ('status', 'idle', '待機中')])
+        speaking = client.events.index(('status', 'speaking', '通話中'))
+        self.assertLess(speaking, first_caption)
 
 
 if __name__ == '__main__':

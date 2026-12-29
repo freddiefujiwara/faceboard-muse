@@ -33,12 +33,35 @@ class OverlayClient(FaceboardClient):
     def set_caption(self, text):
         self.patch({'caption': text or None})
 
+    def set_status(self, state, caption):
+        """Show the face state and caption on the active screen.
+
+        The overlay caption carries the live transcript; the screen
+        status carries speaking/通話中 during a call and idle/待機中
+        afterwards, so the display does not fall back to waiting
+        while a call is in progress.
+        """
+        screen_id = self.screen()
+        payload = {'id': screen_id, 'face': {'state': state},
+                   'caption': caption}
+        status, _ = self.request('POST', '/status', payload)
+        if status in (400, 409):
+            next_id = self.screen()
+            if next_id != screen_id:
+                payload['id'] = next_id
+                status, _ = self.request('POST', '/status', payload)
+        if not 200 <= status < 300:
+            raise FaceboardError('Status rejected')
+
     def reset_overlay(self):
         self.patch({'caption': None, 'avatar': None})
 
     def set_mic(self, enabled):
         buttons = [button for button in self.overlay() if button['id'] != 'microphone']
         if enabled is not None:
+            # Faceboard #25 renders icon:'microphone' as an icon-only
+            # (🎤) button; the label is only the accessible name and
+            # is not shown as text on screen.
             buttons.append({'id': 'microphone', 'label': 'マイク',
                             'icon': 'microphone', 'enabled': enabled})
         self.patch({'buttons': buttons})
@@ -116,6 +139,14 @@ async def set_mic(client, enabled):
     return True
 
 
+async def show_status(client, state, caption):
+    try:
+        await asyncio.to_thread(client.set_status, state, caption)
+    except NETWORK_ERRORS:
+        return False
+    return True
+
+
 async def listen(bridge, audio, detector, listener_type, invoke):
     """One microphone, one admission listener, one call at a time."""
     client = bridge.client
@@ -135,6 +166,10 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                 if not detected:
                     return
                 await set_mic(client, False)
+                # Pressed: speaking/通話中, not waiting. Transcript
+                # events then replace the overlay caption via Bridge.
+                bridge.update('通話中')
+                await show_status(client, 'speaking', '通話中')
                 try:
                     await invoke(listener)
                 except (OSError, http.client.HTTPException):
@@ -143,6 +178,7 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                 finally:
                     bridge.active = False
                     bridge.update('')
+                    await show_status(client, 'idle', '待機中')
             finally:
                 await listener.aclose()
     finally:
