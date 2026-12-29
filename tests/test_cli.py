@@ -1,0 +1,38 @@
+import asyncio
+import contextlib
+import io
+import runpy
+import sys
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+from faceboard_muse.cli import run, main
+
+
+class TestCLI(unittest.TestCase):
+    def test_main(self):
+        with patch('faceboard_muse.cli.run', new=AsyncMock()) as run_mock:
+            self.assertEqual(main(['--demo']),0)
+            run_mock.assert_awaited_once()
+        with patch('faceboard_muse.cli.run', new=AsyncMock(side_effect=KeyboardInterrupt)):
+            self.assertEqual(main(['--demo']),130)
+        with patch('faceboard_muse.cli.run', new=AsyncMock(side_effect=RuntimeError)), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                main(['--demo'])
+            self.assertEqual(ctx.exception.code,1)
+
+    def test_module(self):
+        with patch('faceboard_muse.cli.main', return_value=0), self.assertRaises(SystemExit):
+            runpy.run_module('faceboard_muse.__main__',run_name='__main__')
+
+
+class TestRun(unittest.IsolatedAsyncioTestCase):
+    async def test_demo(self):
+        with patch('faceboard_muse.cli.FaceboardClient') as client:
+            await run(Mock(demo=True,port=2525))
+            client.return_value.set_caption.assert_called_once_with('こんにちは、Faceboardです。')
+
+    async def test_live(self):
+        with patch('faceboard_muse.cli.FaceboardClient') as client, patch('faceboard_muse.live.live',new=AsyncMock()) as live:
+            await run(Mock(demo=False,port=2525,vm_id='vm'))
+            live.assert_awaited_once()
+            client.return_value.set_caption.assert_called_once_with('')
