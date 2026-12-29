@@ -1,0 +1,46 @@
+name: Publish faceboard-muse to npm
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.24.0'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify main and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f event=push -f branch=main --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+          test "$count" -gt 0
+          python -c 'import json,os,tomllib; p=json.load(open("package.json")); assert p["name"]=="faceboard-muse" and not p.get("private"); assert "v"+p["version"]==os.environ["GITHUB_REF_NAME"]; assert p["version"]==tomllib.load(open("pyproject.toml","rb"))["project"]["version"]'
+      - run: npm run test:launcher
+      - run: npm run test:pack
+      - run: pip install coverage==7.18.1 .
+      - run: coverage run -m unittest discover -s tests
+      - run: coverage report --fail-under=100
+      - name: Pack the public package
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Publish using trusted publishing
+        run: npm publish "$RUNNER_TEMP/faceboard-muse-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts

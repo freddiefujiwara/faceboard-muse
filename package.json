@@ -1,7 +1,32 @@
 {
-  "name": "faceboard-muse-integration-tests",
-  "private": true,
+  "name": "faceboard-muse",
   "type": "module",
-  "scripts": {"test": "node tests/integration.mjs"},
-  "devDependencies": {"faceboard": "1.0.6", "playwright": "1.58.2"}
+  "scripts": {
+    "test": "node tests/integration.mjs",
+    "test:launcher": "node --test --experimental-test-coverage --test-coverage-include=bin/faceboard-muse.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/launcher.mjs",
+    "test:pack": "node tests/pack.mjs"
+  },
+  "devDependencies": {
+    "faceboard": "1.0.6",
+    "playwright": "1.58.2"
+  },
+  "version": "0.1.0",
+  "description": "Muse captions for Faceboard",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/freddiefujiwara/faceboard-muse.git"
+  },
+  "bin": {
+    "faceboard-muse": "bin/faceboard-muse.js"
+  },
+  "files": [
+    "bin/faceboard-muse.js",
+    "faceboard_muse/*.py",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
 }

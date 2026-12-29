@@ -3,6 +3,24 @@
 This app sends Muse speech text to Faceboard.
 Faceboard keeps its board and buttons. This app changes only the caption.
 
+## Run with npm
+
+Use Node.js 24 or later and Python 3.11 or later.
+The npm command uses the Python app in this package.
+It does not install Python, Muse SDK or system libraries.
+Use the same Python environment as your paired Muse SDK.
+
+```sh
+npx faceboard-muse@latest --help
+npx faceboard-muse@latest --demo
+FACEBOARD_MUSE_PYTHON=/path/to/sdk/venv/bin/python npx faceboard-muse@latest --vm-id YOUR_VM_ID --persistent
+```
+
+The default is `python3` on Linux/macOS and `python` on Windows.
+Set `FACEBOARD_MUSE_PYTHON` to the SDK Python if needed.
+The launcher does not change your pairing or store your login.
+The Muse SDK is needed only for live calls.
+
 ## Try it
 
 Start Faceboard on port 2525. Use Faceboard 1.0.6 or later.
@@ -166,3 +184,14 @@ node tests/overlay-integration.mjs
 
 This test uses fake audio, two real browser button presses, and a real local
 Faceboard server. It does not start a Muse call.
+
+
+## Release
+
+Run CI on main before publishing.
+The first release needs the package owner to log in to npm and publish
+the checked package with `npm publish --access public` (2FA).
+Then set up npm trusted publishing for this repository and
+`publish.yml`. Do not add an npm token to GitHub.
+Push a version tag such as `v0.1.1` only after main CI passes.
+The workflow checks the tag, runs tests and publishes the package.
