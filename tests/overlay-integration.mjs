@@ -42,7 +42,8 @@ try{
     await waitFor(async()=> (await overlay()).buttons.some(b=>b.id==='microphone'&&b.enabled));
     assert.equal((await overlay()).caption,null);
     assert.equal((await overlay()).avatar,null);
-    const mic=page.getByRole('button',{name:'🎤 話す',exact:true});
+    assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').icon,'microphone');
+    const mic=page.getByRole('button',{name:'マイク',exact:true});
     await mic.click();
     await waitFor(async()=> (await overlay()).caption==='テスト発話 '+i);
     assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').enabled,false);

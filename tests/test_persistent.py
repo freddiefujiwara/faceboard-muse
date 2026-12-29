@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from faceboard_muse.bridge import FaceboardError
-from faceboard_muse.persistent import OverlayClient, ButtonDetector, button_loop, set_mic, listen
+from faceboard_muse.persistent import OverlayClient, ButtonDetector, button_loop, set_mic, show_status, listen
 
 
 class TestOverlay(unittest.TestCase):
@@ -42,9 +42,25 @@ class TestOverlay(unittest.TestCase):
         other={'id':'other','label':'OK','enabled':True}
         with patch.object(self.client,'overlay',return_value=[other,{'id':'microphone'}]),patch.object(self.client,'patch') as send:
             self.client.set_mic(True)
-            send.assert_called_with({'buttons':[other,{'id':'microphone','label':'🎤 話す','enabled':True}]})
+            send.assert_called_with({'buttons':[other,{'id':'microphone','label':'マイク','icon':'microphone','enabled':True}]})
             self.client.set_mic(None)
             send.assert_called_with({'buttons':[other]})
+
+    def test_status(self):
+        # speaking/通話中 on the active screen, retry once if the
+        # screen changed, reject otherwise.
+        with patch.object(self.client,'screen',side_effect=['a']),patch.object(self.client,'request',return_value=(200,b'')) as request:
+            self.client.set_status('speaking','通話中')
+            request.assert_called_with('POST','/status',{'id':'a','face':{'state':'speaking'},'caption':'通話中'})
+        with patch.object(self.client,'screen',side_effect=['a','b']),patch.object(self.client,'request',side_effect=[(409,b''),(200,b'')]) as request:
+            self.client.set_status('idle','待機中')
+            self.assertEqual(request.call_args.args[2]['id'],'b')
+        with patch.object(self.client,'screen',side_effect=['a','a']),patch.object(self.client,'request',return_value=(400,b'')):
+            with self.assertRaises(FaceboardError):
+                self.client.set_status('speaking','通話中')
+        with patch.object(self.client,'screen',side_effect=['a']),patch.object(self.client,'request',return_value=(500,b'')):
+            with self.assertRaises(FaceboardError):
+                self.client.set_status('speaking','通話中')
 
     def test_wait(self):
         for status,body,expected in [
@@ -112,6 +128,10 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await set_mic(client,True))
         client.set_mic.side_effect=OSError()
         self.assertFalse(await set_mic(client,None))
+        self.assertTrue(await show_status(client,'speaking','通話中'))
+        client.set_status.assert_called_with('speaking','通話中')
+        client.set_status.side_effect=OSError()
+        self.assertFalse(await show_status(client,'idle','待機中'))
 
     async def test_listen(self):
         bridge=Mock()
@@ -125,7 +145,12 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         for listener in listeners:
             listener.aclose.assert_awaited_once()
         self.assertFalse(bridge.active)
-        self.assertEqual(bridge.update.call_count,2)
+        # Each call: 通話中 on press, cleared at the end.
+        self.assertEqual([c.args for c in bridge.update.call_args_list],
+                         [('通話中',),('',),('通話中',),('',)])
+        self.assertEqual([c.args for c in bridge.client.set_status.call_args_list],
+                         [('speaking','通話中'),('idle','待機中'),
+                          ('speaking','通話中'),('idle','待機中')])
         self.assertEqual(bridge.client.set_mic.call_args.args,(None,))
 
     async def test_cancel_cleanup(self):

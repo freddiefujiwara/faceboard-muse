@@ -58,7 +58,18 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                 if case in ('ok','timeout','call_error'):
                     audio.close.assert_called_once()
                     kwargs=link.LinkSession.call_args.kwargs
+                    # Verified on real hardware: the link session must use
+                    # app_id='hatch-web' or the call does not start.
+                    self.assertEqual(kwargs['app_id'],'hatch-web')
                     self.assertFalse(kwargs['register_device'])
+                    # Speech events must reach the Faceboard caption bridge.
+                    voice_kwargs=voice.VoiceCall.call_args.kwargs
+                    self.assertIs(voice_kwargs['on_event'],bridge.on_event)
+                if case=='ok':
+                    # Verified argument order: frames first, then the audio
+                    # output, with realtime input enabled.
+                    call.run.assert_awaited_once_with(
+                        audio.frames(),audio,realtime_input=True)
                     self.assertEqual(kwargs['run_command']('test'),{'ok':False,'error':'unsupported command'})
                     kwargs['owner_guard']()
                     config.pairing_is.assert_called_once_with('owner')
