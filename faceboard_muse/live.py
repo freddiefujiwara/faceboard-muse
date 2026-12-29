@@ -3,6 +3,10 @@ import asyncio
 import logging
 
 
+class LiveUnavailable(RuntimeError):
+    """The existing Muse pairing or selected VM is not ready to start a call."""
+
+
 async def live(bridge, vm_id, audio=None, source=None):
     from musegadget import __version__, config, muse_api, server_hosts, tls
     from musegadget.link_client import DeviceDescription, LinkSession
@@ -13,7 +17,7 @@ async def live(bridge, vm_id, audio=None, source=None):
     logging.getLogger("websockets").setLevel(logging.WARNING)
     state, pairing = config.pairing_state()
     if state != config.VALID:
-        raise RuntimeError('Muse pairing is not valid')
+        raise LiveUnavailable('Muse pairing is not valid')
     owner = config.pairing_owner(pairing)
     vms, status = await asyncio.wait_for(asyncio.to_thread(
         muse_api.fetch_vms_with_status, pairing['access_token'],
@@ -21,7 +25,7 @@ async def live(bridge, vm_id, audio=None, source=None):
     ), muse_api.FETCH_TIMEOUT_S)
     matches = [vm for vm in vms if muse_api.vm_session_id(vm) == vm_id]
     if status != 200 or len(matches) != 1:
-        raise RuntimeError('Muse VM not available')
+        raise LiveUnavailable('Muse VM not available')
 
     def unsupported(*args):
         return {'ok': False, 'error': 'unsupported command'}
