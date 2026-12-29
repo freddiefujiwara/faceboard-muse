@@ -5,7 +5,7 @@ import json
 import logging
 
 from .bridge import FaceboardClient, FaceboardError
-from .live import LiveUnavailable
+from .live import LiveUnavailable, log_timing
 
 NETWORK_ERRORS = (OSError, http.client.HTTPException, FaceboardError)
 
@@ -139,6 +139,7 @@ async def button_loop(client, detector, stop, retry_delay=.25):
             if stop.is_set():
                 return
             if pressed:
+                log_timing('press', True)
                 detector.pressed = True
                 return
             if not await asyncio.to_thread(client.has_mic):
@@ -182,13 +183,22 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                     await buttons
                 if not detected:
                     return
+                manual = bool(detector.pressed)
+                log_timing('detect', manual)
                 await set_mic(client, False)
-                # Pressed: speaking/通話中, not waiting. Transcript
-                # events then replace the overlay caption via Bridge.
-                bridge.update('通話中')
-                await show_status(client, 'speaking', '通話中')
+                # The VM lookup and Noise transport take time after a
+                # press, so show 接続中… first and switch to
+                # speaking/通話中 only once the transport is ready.
+                # Transcript events then replace the overlay caption.
+                bridge.update('接続中…')
+                await show_status(client, 'speaking', '接続中…')
+
+                async def on_ready():
+                    bridge.update('通話中')
+                    await show_status(client, 'speaking', '通話中')
+
                 try:
-                    await invoke(listener)
+                    await invoke(listener, manual=manual, on_ready=on_ready)
                 except LiveUnavailable:
                     # No call began. Do not expose SDK errors or pairing values.
                     logging.warning(

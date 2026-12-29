@@ -147,7 +147,10 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         bridge=Mock()
         bridge.client.wait_press.return_value=True
         audio=Mock()
-        listeners=[Mock(wait=AsyncMock(return_value=True),aclose=AsyncMock()) for _ in range(2)]
+        async def detected():
+            await asyncio.sleep(0.05)
+            return True
+        listeners=[Mock(wait=AsyncMock(side_effect=detected),aclose=AsyncMock()) for _ in range(2)]
         listeners.append(Mock(wait=AsyncMock(return_value=False),aclose=AsyncMock()))
         invoke=AsyncMock(side_effect=[OSError(),None])
         await listen(bridge,audio,ButtonDetector(),Mock(side_effect=listeners),invoke)
@@ -155,16 +158,42 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         for listener in listeners:
             listener.aclose.assert_awaited_once()
         self.assertFalse(bridge.active)
-        # Each call: 通話中 on press, cleared at the end.
+        # Each call: 接続中… on press (通話中 only after ready, which
+        # this mock invoke never signals), cleared at the end.
         self.assertEqual([c.args for c in bridge.update.call_args_list],
-                         [('通話中',),('',),('通話中',),('',)])
-        # idle/待機中 while waiting (registration), speaking/通話中
-        # during each call, back to idle/待機中 afterwards.
+                         [('接続中…',),('',),('接続中…',),('',)])
+        self.assertEqual([c.kwargs['manual'] for c in invoke.await_args_list],
+                         [True,True])
+        # idle/待機中 while waiting (registration), 接続中… after the
+        # press, back to idle/待機中 afterwards.
         self.assertEqual([c.args for c in bridge.client.set_status.call_args_list],
-                         [('idle','待機中'),('speaking','通話中'),('idle','待機中'),
-                          ('idle','待機中'),('speaking','通話中'),('idle','待機中'),
+                         [('idle','待機中'),('speaking','接続中…'),('idle','待機中'),
+                          ('idle','待機中'),('speaking','接続中…'),('idle','待機中'),
                           ('idle','待機中')])
         self.assertEqual(bridge.client.set_mic.call_args.args,(None,))
+
+    async def test_ready_switches_connecting_to_in_call_and_logs_timing(self):
+        bridge=Mock()
+        bridge.client.wait_press.return_value=True
+        async def detected():
+            await asyncio.sleep(0.05)
+            return True
+        listeners=[Mock(wait=AsyncMock(side_effect=detected),aclose=AsyncMock()),
+                   Mock(wait=AsyncMock(return_value=False),aclose=AsyncMock())]
+        async def invoke(listener, manual=False, on_ready=None):
+            self.assertTrue(manual)
+            await on_ready()
+        with self.assertLogs(level='INFO') as logs:
+            await listen(bridge,Mock(),ButtonDetector(),Mock(side_effect=listeners),invoke)
+        self.assertEqual([c.args for c in bridge.update.call_args_list],
+                         [('接続中…',),('通話中',),('',)])
+        self.assertEqual([c.args for c in bridge.client.set_status.call_args_list],
+                         [('idle','待機中'),('speaking','接続中…'),
+                          ('speaking','通話中'),('idle','待機中'),('idle','待機中')])
+        timing=[line for line in logs.output if 'timing event=' in line]
+        self.assertTrue(any('event=press' in line for line in timing))
+        self.assertTrue(any('event=detect' in line and 'manual=True' in line
+                            for line in timing))
 
     async def test_unavailable_call_rearms_without_leaking(self):
         bridge = Mock()
@@ -223,7 +252,9 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
                 return detector.feed(b'pcm')
             async def aclose(self):
                 self.closed=True
-        async def call(listener):
+        async def call(listener, manual=False, on_ready=None):
+            self.assertTrue(manual)
+            await on_ready()
             nonlocal active
             active += 1
             self.assertEqual(active,1)

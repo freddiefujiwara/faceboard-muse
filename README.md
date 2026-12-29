@@ -102,9 +102,20 @@ screen answer buttons. The microphone button is
 (compact overlay controls). Faceboard #25 draws `icon:"microphone"` as
 an icon-only (🎤) button; the label is only the accessible name and is
 not shown as text. While waiting the screen shows idle/待機中. After a
-press the screen shows speaking/通話中 (not waiting), transcript events
-(`TranscriptDelta` / `TranscriptDone`) update the overlay caption, and
-the screen returns to idle/待機中 when the call ends. Registering the
+press the screen shows 接続中… while the VM lookup and Noise transport
+start, then speaking/通話中 once the transport is ready; transcript
+events (`TranscriptDelta` / `TranscriptDone`) update the overlay
+caption, and the screen returns to idle/待機中 when the call ends.
+A manual press gets a 20 second speech window (the wake word keeps
+5 seconds), because the startup time used to eat the whole window
+and end the call as `no_speech`. The VM lookup is warmed and cached
+(120 seconds, refreshed every 60 seconds) while waiting, so a press
+does not pay for it. The link session/transport is still created per
+call and stopped with it: reusing a stopped session, or holding an
+idle transport open, is not a safe SDK contract. Press, detect,
+ready, and `no_speech` timestamps are logged as
+`faceboard-muse timing event=... at=... manual=...` lines, which
+systemd captures in the journal. Registering the
 microphone removes earlier microphone registrations (including the
 legacy `mic` id and any other button with the microphone icon)
 through the overlay API, so only one microphone button is shown. If
@@ -142,7 +153,8 @@ this repository:
   it afterwards.
 - `faceboard_muse/live.py`: opens the SDK link session with
   `app_id='hatch-web'` (required; the call does not start without it),
-  creates `VoiceCall(..., on_event=bridge.on_event)`, and runs it as
+  creates `VoiceCall(..., on_event=...)` (forwarding to
+  `bridge.on_event`, logging `no_speech`), and runs it as
   `call.run(audio.frames(), audio, realtime_input=True)` in that
   argument order.
 - `faceboard_muse/bridge.py`: receives `TranscriptDelta` /
