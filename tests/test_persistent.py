@@ -42,7 +42,7 @@ class TestOverlay(unittest.TestCase):
         other={'id':'other','label':'OK','enabled':True}
         with patch.object(self.client,'overlay',return_value=[other,{'id':'microphone'}]),patch.object(self.client,'patch') as send:
             self.client.set_mic(True)
-            send.assert_called_with({'buttons':[other,{'id':'microphone','label':'🎤 話す','enabled':True}]})
+            send.assert_called_with({'buttons':[other,{'id':'microphone','label':'マイク','icon':'microphone','enabled':True}]})
             self.client.set_mic(None)
             send.assert_called_with({'buttons':[other]})
 

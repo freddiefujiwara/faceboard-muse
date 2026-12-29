@@ -67,6 +67,12 @@ Click the microphone button to start a call. The button turns off during a
 call. It turns on again after the call ends. The caption stays in the overlay
 when the board changes. The app does not edit a board or its buttons.
 
+The microphone and caption live in the Faceboard `/overlay`, not in the
+screen answer buttons. The microphone button is
+`{"id":"microphone","label":"マイク","icon":"microphone","enabled":true}`
+(with `enabled:false` during a call), as supported by Faceboard #25
+(compact overlay controls).
+
 Add `--wake-word` to listen for Hey Muse and the button at the same time.
 
 ```sh

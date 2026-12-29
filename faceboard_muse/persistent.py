@@ -39,7 +39,8 @@ class OverlayClient(FaceboardClient):
     def set_mic(self, enabled):
         buttons = [button for button in self.overlay() if button['id'] != 'microphone']
         if enabled is not None:
-            buttons.append({'id': 'microphone', 'label': '🎤 話す', 'enabled': enabled})
+            buttons.append({'id': 'microphone', 'label': 'マイク',
+                            'icon': 'microphone', 'enabled': enabled})
         self.patch({'buttons': buttons})
 
     def has_mic(self):
