@@ -3,7 +3,7 @@ import sys
 import types
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
-from faceboard_muse.live import live
+from faceboard_muse.live import LiveUnavailable, live
 
 
 class TestLive(unittest.IsolatedAsyncioTestCase):
@@ -42,7 +42,10 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                     'musegadget.link_client':link,'musegadget.voice_audio':audio_mod,
                     'musegadget.voice_call':voice}
                 with patch.dict(sys.modules,modules):
-                    if case in ('invalid','bad_vm','bad_status','transport_error','call_error','cleanup_error'):
+                    if case in ('invalid','bad_vm','bad_status'):
+                        with self.assertRaises(LiveUnavailable):
+                            await live(bridge,'vm')
+                    elif case in ('transport_error','call_error','cleanup_error'):
                         with self.assertRaises(RuntimeError):
                             await live(bridge,'vm')
                     elif case=='shared':
