@@ -2,8 +2,10 @@
 import asyncio
 import http.client
 import json
+import logging
 
 from .bridge import FaceboardClient, FaceboardError
+from .live import LiveUnavailable
 
 NETWORK_ERRORS = (OSError, http.client.HTTPException, FaceboardError)
 
@@ -187,9 +189,16 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                 await show_status(client, 'speaking', '通話中')
                 try:
                     await invoke(listener)
+                except LiveUnavailable:
+                    # No call began. Do not expose SDK errors or pairing values.
+                    logging.warning(
+                        'Muse call did not start. Check the existing pairing, '
+                        'MUSEGADGET_STATE_DIR, VM selection and network. '
+                        'Press the microphone to retry.'
+                    )
                 except (OSError, http.client.HTTPException):
                     # A failed connection can be retried by a new explicit activation.
-                    pass
+                    logging.warning('Muse connection failed. Press the microphone to retry.')
                 finally:
                     bridge.active = False
                     bridge.update('')
