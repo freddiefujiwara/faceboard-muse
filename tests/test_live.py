@@ -1,0 +1,53 @@
+import asyncio
+import sys
+import types
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+from faceboard_muse.live import live
+
+
+class TestLive(unittest.IsolatedAsyncioTestCase):
+    async def test_live_paths(self):
+        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok'):
+            with self.subTest(case=case):
+                config=Mock(VALID='valid')
+                config.pairing_state.return_value=('invalid' if case=='invalid' else 'valid',{'access_token':'fake','node_id':'node'})
+                config.pairing_owner.return_value='owner'
+                api=Mock(FETCH_TIMEOUT_S=1)
+                api.fetch_vms_with_status.return_value=([{'vm_auth_token':'fake'}],403 if case=='bad_status' else 200)
+                api.vm_session_id.return_value='other' if case=='bad_vm' else 'vm'
+                session=Mock()
+                async def connect(stop):
+                    await stop.wait()
+                    if case=='timeout':
+                        await asyncio.sleep(60)
+                session.run=AsyncMock(side_effect=connect)
+                session.wait_transport_ready=AsyncMock(side_effect=RuntimeError() if case=='transport_error' else None)
+                link=Mock(LinkSession=Mock(return_value=session))
+                audio=Mock()
+                audio_mod=Mock(LiveAudio=Mock(return_value=audio))
+                call=Mock(run=AsyncMock(side_effect=RuntimeError() if case=='call_error' else None))
+                voice=Mock(TRANSPORT_READY_TIMEOUT_S=1,VoiceCall=Mock(return_value=call))
+                package=types.ModuleType('musegadget')
+                package.__version__='fake'
+                package.config=config
+                package.muse_api=api
+                package.server_hosts=Mock()
+                package.tls=Mock()
+                bridge=Mock()
+                modules={'musegadget':package,
+                    'musegadget.link_client':link,'musegadget.voice_audio':audio_mod,
+                    'musegadget.voice_call':voice}
+                with patch.dict(sys.modules,modules):
+                    if case in ('invalid','bad_vm','bad_status','transport_error','call_error'):
+                        with self.assertRaises(RuntimeError):
+                            await live(bridge,'vm')
+                    else:
+                        await live(bridge,'vm')
+                if case in ('ok','timeout','call_error'):
+                    audio.close.assert_called_once()
+                    kwargs=link.LinkSession.call_args.kwargs
+                    self.assertFalse(kwargs['register_device'])
+                    self.assertEqual(kwargs['run_command']('test'),{'ok':False,'error':'unsupported command'})
+                    kwargs['owner_guard']()
+                    config.pairing_is.assert_called_once_with('owner')

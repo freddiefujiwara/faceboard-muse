@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "faceboard-muse"
+version = "0.1.0"
+description = "Muse captions for Faceboard"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+
+[project.scripts]
+faceboard-muse = "faceboard_muse.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["faceboard_muse*"]
+
+[tool.coverage.run]
+branch = true
+source = ["faceboard_muse"]
+
+[tool.coverage.report]
+fail_under = 100
+precision = 2

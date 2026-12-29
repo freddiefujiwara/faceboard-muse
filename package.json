@@ -1,0 +1,7 @@
+{
+  "name": "faceboard-muse-integration-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node tests/integration.mjs"},
+  "devDependencies": {"faceboard": "1.0.6", "playwright": "1.58.2"}
+}
