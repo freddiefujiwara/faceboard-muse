@@ -57,9 +57,10 @@ try{
     const mic=page.getByRole('button',{name:'マイク',exact:true});
     await mic.click();
     await waitFor(async()=> (await overlay()).caption==='テスト発話 '+i);
-    // During the call the same place is an enabled × button.
+    // During the call the same place is a × button, enabled after
+    // a short delay so the starting press cannot land on it.
+    await waitFor(async()=>{const b=(await overlay()).buttons.find(b=>b.id==='microphone');return b.label==='×'&&b.enabled;});
     const cross=(await overlay()).buttons.find(b=>b.id==='microphone');
-    assert.equal(cross.label,'×'); assert.equal(cross.enabled,true);
     assert.equal(cross.icon,undefined);
     // During the call: speaking/通話中 on the screen, answer
     // buttons still present.
