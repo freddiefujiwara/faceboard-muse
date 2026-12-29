@@ -1,6 +1,6 @@
 """Regression test for the path verified on real hardware on 2026-12-29.
 
-Microphone button press -> speaking/通話中 (not waiting) ->
+Microphone button press -> 接続中… -> ready -> speaking/通話中 ->
 VoiceCall(on_event=bridge.on_event) -> TranscriptDelta/TranscriptDone
 -> Faceboard overlay caption, with the icon-only microphone button
 disabled during the call and re-armed afterwards (idle/待機中).
@@ -119,7 +119,10 @@ class TestCaptionPath(unittest.IsolatedAsyncioTestCase):
                 self.on_event(ResponseDone('response-1', 'completed'))
                 await asyncio.sleep(0.02)
 
-        async def invoke(source):
+        async def invoke(source, manual=False, on_ready=None):
+            self.assertTrue(manual)
+            if on_ready is not None:
+                await on_ready()
             call = FakeVoiceCall(on_event=bridge.on_event)
             self.assertEqual(call.on_event, bridge.on_event)
             calls.append(call)
@@ -163,7 +166,9 @@ class TestCaptionPath(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.buttons, [])
         statuses = [event for event in client.events
                     if event[0] == 'status']
+        # 接続中… right after the press, 通話中 only after ready.
         self.assertEqual(statuses, [('status', 'idle', '待機中'),
+                                    ('status', 'speaking', '接続中…'),
                                     ('status', 'speaking', '通話中'),
                                     ('status', 'idle', '待機中'),
                                     ('status', 'idle', '待機中')])

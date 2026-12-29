@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import logging
 import signal
 from pathlib import Path
 from dataclasses import make_dataclass
@@ -59,6 +60,9 @@ async def run(args):
 
 
 def main(argv=None):
+    # Timing lines (press/detect/ready/no_speech) go to stderr so
+    # systemd captures them in the journal.
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', default=2525, type=int)
     mode = parser.add_mutually_exclusive_group(required=True)

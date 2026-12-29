@@ -33,9 +33,11 @@ async def main():
             pass
     audio = Audio()
     output = PlaybackOutput(audio, bridge)
-    async def invoke(source):
+    async def invoke(source, manual=False, on_ready=None):
         nonlocal calls
         calls += 1
+        if on_ready is not None:
+            await on_ready()
         bridge.on_event(ResponseStarted(str(calls)))
         bridge.on_event(TranscriptDone(str(calls), f'テスト発話 {calls}'))
         # Keep the call open until the test sees the new caption after a board change.
