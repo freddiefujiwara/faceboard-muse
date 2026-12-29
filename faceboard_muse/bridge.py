@@ -114,13 +114,17 @@ class Bridge:
         else:
             self.changed.set()
 
+    def publication(self):
+        return self.client.set_caption, (self.text,)
+
     async def run(self):
         # Retry the latest value, never a stale queued transcript.
         while True:
             await self.changed.wait()
             self.changed.clear()
             try:
-                await asyncio.to_thread(self.client.set_caption, self.text)
+                send, args = self.publication()
+                await asyncio.to_thread(send, *args)
             except (OSError, http.client.HTTPException, FaceboardError):
                 if self.stopped:
                     raise FaceboardError('Caption delivery failed') from None

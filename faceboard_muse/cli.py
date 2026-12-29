@@ -1,6 +1,9 @@
 """Command line entry point."""
 import argparse
 import asyncio
+import json
+import signal
+from pathlib import Path
 from dataclasses import make_dataclass
 from .bridge import Bridge, FaceboardClient
 
@@ -17,17 +20,42 @@ async def demo(bridge):
 
 
 async def run(args):
-    bridge = Bridge(FaceboardClient(args.port))
+    if args.persistent:
+        from .persistent import OverlayClient
+        client = OverlayClient(args.port)
+        if args.avatar_board:
+            from .avatar import AvatarBridge
+            board = json.loads(Path(args.avatar_board).read_text(encoding='utf-8'))
+            bridge = AvatarBridge(client, board)
+        else:
+            bridge = Bridge(client)
+    else:
+        bridge = Bridge(FaceboardClient(args.port))
     worker = asyncio.create_task(bridge.run())
+    loop = asyncio.get_running_loop()
+    signal_installed = False
+    if args.persistent:
+        try:
+            loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+            signal_installed = True
+        except NotImplementedError:
+            pass  # Windows does not provide event-loop signal handlers.
     try:
         if args.demo:
             await demo(bridge)
+        elif args.persistent:
+            from .live import persistent_live
+            await persistent_live(bridge, args.vm_id, args.wake_word)
         else:
             from .live import live
             await live(bridge, args.vm_id)
     finally:
-        bridge.close(clear=not args.demo)
-        await worker
+        try:
+            bridge.close(clear=not args.demo)
+            await worker
+        finally:
+            if signal_installed:
+                loop.remove_signal_handler(signal.SIGTERM)
 
 
 def main(argv=None):
@@ -36,10 +64,17 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--demo', action='store_true', help='Use demo text. No Muse call.')
     mode.add_argument('--vm-id', help='Start a live call with this paired Muse VM.')
+    parser.add_argument('--persistent', action='store_true', help='Wait for the microphone button.')
+    parser.add_argument('--avatar-board', help='Faceboard UI speaking avatar Board JSON file.')
+    parser.add_argument('--wake-word', action='store_true', help='Also listen locally for Hey Muse.')
     args = parser.parse_args(argv)
+    if args.avatar_board and not args.persistent:
+        parser.error('--avatar-board needs --persistent')
+    if args.wake_word and (not args.persistent or args.demo):
+        parser.error('--wake-word needs --persistent and --vm-id')
     try:
         asyncio.run(run(args))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         return 130
     except (ImportError, OSError, RuntimeError, ValueError) as exc:
         parser.exit(1, f'Faceboard Muse failed: {type(exc).__name__}\n')
