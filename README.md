@@ -118,6 +118,9 @@ ready, and `no_speech` timestamps are logged as
 systemd captures in the journal. The overlay caption carries the
 transcript only: state (接続中…/通話中/待機中) goes through
 `POST /status`, so a state update never replaces the subtitle.
+Only the newest phrase is published, never the cumulative
+transcript: sending the whole text showed the same sentence twice
+(「100。」/「100。100。」 alternating, swaying left and right).
 Caption updates do not flicker: the previous sentence stays until
 the next one has text (no empty flash), cumulative transcript
 deltas replace instead of duplicating, rapid updates coalesce

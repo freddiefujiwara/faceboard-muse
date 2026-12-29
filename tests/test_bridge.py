@@ -4,7 +4,7 @@ import json
 import unittest
 from dataclasses import make_dataclass
 from unittest.mock import Mock, patch
-from faceboard_muse.bridge import Bridge, FaceboardClient, FaceboardError, clean
+from faceboard_muse.bridge import Bridge, FaceboardClient, FaceboardError, clean, latest_phrase
 from faceboard_muse.cli import ResponseStarted, TranscriptDelta, TranscriptDone
 
 ResponseDone = make_dataclass('ResponseDone', ['response_id', 'status'])
@@ -17,6 +17,20 @@ class TestText(unittest.TestCase):
         self.assertEqual(clean('x'*3000), 'x'*2000)
         self.assertEqual(clean('😀'*1001), '😀'*1000)
         self.assertEqual(clean('x\x00\x85\ud800\n\t'), 'x\n\t')
+
+
+class TestLatestPhrase(unittest.TestCase):
+    def test_single_phrase_only(self):
+        self.assertEqual(latest_phrase(''), '')
+        self.assertEqual(latest_phrase('100。'), '100。')
+        # Cumulative repeats must not double up on screen.
+        self.assertEqual(latest_phrase('100。100。'), '100。')
+        self.assertEqual(latest_phrase('はい、数えますね。100。'), '100。')
+        self.assertEqual(latest_phrase('わかりわかり'), 'わかり')
+        self.assertEqual(latest_phrase('わかりました、ずっと喋'), 'わかりました、ずっと喋')
+        long=''.join(chr(0x3042+i) for i in range(60))
+        self.assertEqual(latest_phrase(long), long[-48:])
+        self.assertEqual(latest_phrase('！？'), '！？')
 
 
 class TestClient(unittest.TestCase):
@@ -149,6 +163,20 @@ class TestNoFlicker(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b.text,'次の文')
         b.on_event(TranscriptDone('b','次の文です。'))
         self.assertEqual(b.text,'次の文です。')
+
+    async def test_repeated_sentence_never_doubles(self):
+        client=Mock()
+        b=Bridge(client,0,0)
+        b.on_event(ResponseStarted('a'))
+        b.on_event(TranscriptDelta('a','100。'))
+        # Cumulative snapshot with the sentence twice, then the
+        # same sentence again as a chunk: neither may grow or
+        # alternate the published caption.
+        b.on_event(TranscriptDelta('a','100。100。'))
+        b.on_event(TranscriptDelta('a','100。'))
+        self.assertEqual(b.publication()[1],('100。',))
+        b.on_event(TranscriptDone('a','100。100。'))
+        self.assertEqual(b.publication()[1],('100。',))
 
     async def test_rapid_updates_coalesce_and_same_text_not_republished(self):
         client=Mock()

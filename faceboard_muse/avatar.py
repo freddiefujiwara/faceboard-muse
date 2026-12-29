@@ -2,7 +2,7 @@
 import asyncio
 import struct
 
-from .bridge import Bridge
+from .bridge import Bridge, latest_phrase
 
 
 class AvatarBridge(Bridge):
@@ -19,7 +19,7 @@ class AvatarBridge(Bridge):
     def publication(self):
         # One patch applies both fields without replacing the active board/buttons.
         return self.client.patch, ({
-            'caption': self.text or None,
+            'caption': latest_phrase(self.text) or None,
             'avatar': self.board if self.speaking else None
         },)
 
