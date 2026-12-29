@@ -21,6 +21,14 @@ Set `FACEBOARD_MUSE_PYTHON` to the SDK Python if needed.
 The launcher does not change your pairing or store your login.
 The Muse SDK is needed only for live calls.
 
+Use the state directory of your existing paired Muse service.
+If that service sets `MUSEGADGET_STATE_DIR`, set the same value
+in your shell before you run Faceboard Muse.
+Do not copy pairing files or tokens. Do not pair again.
+If the pairing or VM is not ready, the microphone button returns
+to the waiting state. Fix the setup and press it again.
+The app logs a short warning without credentials.
+
 ## Try it
 
 Start Faceboard on port 2525. Use Faceboard 1.0.6 or later.
