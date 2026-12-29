@@ -39,7 +39,7 @@ try{
   await page.goto(base);
   adapter=spawn(process.env.PYTHON||'python3',['-m','tests.overlay_fixture',String(port),process.env.FACEBOARD_AVATAR_BOARD],{stdio:'inherit'});
   for(let i=1;i<=2;i++){
-    await waitFor(async()=> (await overlay()).buttons.some(b=>b.id==='microphone'&&b.enabled));
+    await waitFor(async()=> (await overlay()).buttons.some(b=>b.id==='microphone'&&b.enabled&&b.icon==='microphone'));
     assert.equal((await overlay()).caption,null);
     assert.equal((await overlay()).avatar,null);
     assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').icon,'microphone');
