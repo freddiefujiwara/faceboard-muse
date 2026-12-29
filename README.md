@@ -89,8 +89,12 @@ one-call command above.
 python -m faceboard_muse --vm-id YOUR_VM_ID --persistent
 ```
 
-Click the microphone button to start a call. The button turns off during a
-call. It turns on again after the call ends. The caption stays in the overlay
+Click the microphone button to start a call. During a call the same
+place becomes a × button; pressing it ends the call, shows
+おやすみなさい, and returns to the waiting screen (the opposite of
+the wake word). The × button is already there while 接続中…, so
+startup can be cancelled the same way. The microphone button comes
+back after the call ends. The caption stays in the overlay
 when the board changes. The app does not edit a board; in persistent
 mode it owns the overlay controls only; the screen's normal answer
 buttons are left untouched.
@@ -98,7 +102,10 @@ buttons are left untouched.
 The microphone and caption live in the Faceboard `/overlay`, not in the
 screen answer buttons. The microphone button is
 `{"id":"microphone","label":"マイク","icon":"microphone","enabled":true}`
-(with `enabled:false` during a call), as supported by Faceboard #25
+while waiting, and `{"id":"microphone","label":"×","enabled":true}`
+during a call (text label, no icon key, because current Faceboard
+only knows the microphone icon and rejects unknown icons), as
+supported by Faceboard #25
 (compact overlay controls). Faceboard #25 draws `icon:"microphone"` as
 an icon-only (🎤) button; the label is only the accessible name and is
 not shown as text. While waiting the screen shows idle/待機中. After a
@@ -113,7 +120,7 @@ and end the call as `no_speech`. The VM lookup is warmed and cached
 does not pay for it. The link session/transport is still created per
 call and stopped with it: reusing a stopped session, or holding an
 idle transport open, is not a safe SDK contract. Press, detect,
-ready, and `no_speech` timestamps are logged as
+ready, × (`end_press`), and `no_speech` timestamps are logged as
 `faceboard-muse timing event=... at=... manual=...` lines, which
 systemd captures in the journal. The overlay caption carries the
 transcript only: state (接続中…/通話中/待機中) goes through

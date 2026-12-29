@@ -5,7 +5,24 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from faceboard_muse.bridge import FaceboardError
 from faceboard_muse.live import LiveUnavailable
-from faceboard_muse.persistent import OverlayClient, ButtonDetector, button_loop, set_mic, show_status, listen
+from faceboard_muse.persistent import OverlayClient, ButtonDetector, button_loop, end_loop, set_mic, show_status, listen
+
+
+def arm_press(bridge):
+    """Press the mic once per idle registration; never press ×."""
+    import time
+    state={'pressed':False}
+    def wait():
+        if not state['pressed']:
+            state['pressed']=True
+            return True
+        time.sleep(0.01)
+        return False
+    def set_mic(*args):
+        if args==(True,):
+            state['pressed']=False
+    bridge.client.wait_press.side_effect=wait
+    bridge.client.set_mic.side_effect=set_mic
 
 
 class TestOverlay(unittest.TestCase):
@@ -51,6 +68,10 @@ class TestOverlay(unittest.TestCase):
             send.assert_called_with({'buttons':[other,{'id':'microphone','label':'マイク','icon':'microphone','enabled':True}]})
             self.client.set_mic(None)
             send.assert_called_with({'buttons':[other]})
+            # During a call the same place is a × button (text label,
+            # no icon: Faceboard rejects unknown icons).
+            self.client.set_mic(True, calling=True)
+            send.assert_called_with({'buttons':[other,{'id':'microphone','label':'×','enabled':True}]})
 
     def test_status(self):
         # speaking/通話中 on the active screen, retry once if the
@@ -136,6 +157,8 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
     async def test_set(self):
         client=Mock()
         self.assertTrue(await set_mic(client,True))
+        self.assertTrue(await set_mic(client,True,calling=True))
+        client.set_mic.assert_called_with(True,True)
         client.set_mic.side_effect=OSError()
         self.assertFalse(await set_mic(client,None))
         self.assertTrue(await show_status(client,'speaking','通話中'))
@@ -145,7 +168,7 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
 
     async def test_listen(self):
         bridge=Mock()
-        bridge.client.wait_press.return_value=True
+        arm_press(bridge)
         audio=Mock()
         async def detected():
             await asyncio.sleep(0.05)
@@ -174,7 +197,7 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
 
     async def test_ready_switches_connecting_to_in_call_and_logs_timing(self):
         bridge=Mock()
-        bridge.client.wait_press.return_value=True
+        arm_press(bridge)
         async def detected():
             await asyncio.sleep(0.05)
             return True
@@ -198,7 +221,7 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_call_rearms_without_leaking(self):
         bridge = Mock()
-        bridge.client.wait_press.return_value = True
+        arm_press(bridge)
         listeners = [Mock(wait=AsyncMock(return_value=True), aclose=AsyncMock())
                      for _ in range(2)]
         listeners.append(Mock(wait=AsyncMock(return_value=False), aclose=AsyncMock()))
@@ -207,13 +230,13 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
             await listen(bridge, Mock(), ButtonDetector(), Mock(side_effect=listeners), invoke)
         self.assertEqual(invoke.await_count, 2)
         self.assertEqual([c.args for c in bridge.client.set_mic.call_args_list],
-                         [(True,), (False,), (True,), (False,), (True,), (None,)])
+                         [(True,), (True, True), (True,), (True, True), (True,), (None,)])
         self.assertIn('MUSEGADGET_STATE_DIR', logs.output[0])
         self.assertNotIn('private-exception-value', logs.output[0])
 
     async def test_fatal_runtime_error_is_not_hidden(self):
         bridge = Mock()
-        bridge.client.wait_press.return_value = True
+        arm_press(bridge)
         listener = Mock(wait=AsyncMock(return_value=True), aclose=AsyncMock())
         invoke = AsyncMock(side_effect=RuntimeError('fatal cleanup'))
         with self.assertRaises(RuntimeError):
@@ -235,7 +258,7 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         bridge=Mock()
         audio=Mock()
         detector=ButtonDetector(Mock(feed=Mock(return_value=True)))
-        bridge.client.wait_press.return_value=True
+        arm_press(bridge)
         calls=[]
         active=0
         class Listener:
@@ -266,6 +289,55 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls),2)
         self.assertTrue(all(listener.closed for listener in calls))
         self.assertEqual(active,0)
+
+    async def test_end_loop_retry(self):
+        client=Mock()
+        client.wait_press.side_effect=[OSError(),False,True]
+        with self.assertLogs(level='INFO') as logs:
+            self.assertTrue(await end_loop(client,0))
+        self.assertTrue(any('event=end_press' in line for line in logs.output))
+
+    async def test_cross_button_ends_call_with_goodnight(self):
+        bridge=Mock()
+        # First press starts the call, second press is the × button.
+        presses=iter([True,True])
+        def wait():
+            import time
+            time.sleep(0.01)
+            return next(presses,False)
+        bridge.client.wait_press.side_effect=wait
+        listeners=[Mock(wait=AsyncMock(return_value=True),aclose=AsyncMock()),
+                   Mock(wait=AsyncMock(return_value=False),aclose=AsyncMock())]
+        started=asyncio.Event()
+        async def invoke(listener, manual=False, on_ready=None):
+            await on_ready()
+            started.set()
+            await asyncio.sleep(10)
+        with patch('faceboard_muse.persistent.END_CAPTION_S',0):
+            await listen(bridge,Mock(),ButtonDetector(),Mock(side_effect=listeners),invoke)
+        self.assertTrue(started.is_set())
+        self.assertEqual([c.args for c in bridge.client.set_mic.call_args_list],
+                         [(True,),(True,True),(True,),(None,)])
+        self.assertEqual([c.args for c in bridge.update.call_args_list],
+                         [('おやすみなさい',)])
+        self.assertEqual([c.args for c in bridge.client.set_status.call_args_list],
+                         [('idle','待機中'),('speaking','接続中…'),
+                          ('speaking','通話中'),('idle','おやすみなさい'),
+                          ('idle','待機中'),('idle','待機中')])
+
+    async def test_external_cancel_during_call(self):
+        bridge=Mock()
+        arm_press(bridge)
+        listener=Mock(wait=AsyncMock(return_value=True),aclose=AsyncMock())
+        async def invoke(listener, manual=False, on_ready=None):
+            await asyncio.sleep(10)
+        task=asyncio.create_task(
+            listen(bridge,Mock(),ButtonDetector(),Mock(return_value=listener),invoke))
+        await asyncio.sleep(0.1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        listener.aclose.assert_awaited_once()
 
     async def test_shutdown_disconnected(self):
         bridge=Mock()

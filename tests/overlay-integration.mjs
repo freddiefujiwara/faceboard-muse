@@ -57,7 +57,10 @@ try{
     const mic=page.getByRole('button',{name:'マイク',exact:true});
     await mic.click();
     await waitFor(async()=> (await overlay()).caption==='テスト発話 '+i);
-    assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').enabled,false);
+    // During the call the same place is an enabled × button.
+    const cross=(await overlay()).buttons.find(b=>b.id==='microphone');
+    assert.equal(cross.label,'×'); assert.equal(cross.enabled,true);
+    assert.equal(cross.icon,undefined);
     // During the call: speaking/通話中 on the screen, answer
     // buttons still present.
     assert.equal((await screen()).screen.face.state,'speaking');
@@ -85,7 +88,7 @@ try{
   assert.deepEqual((await overlay()).buttons,[{id:'keep',label:'Keep',enabled:true}]);
   assert.equal((await overlay()).caption,null);
   assert.equal((await overlay()).avatar,null);
-  console.log('PASS: real Faceboard overlay, /status 200 speaking/idle, one microphone, answer buttons kept, two browser microphone presses, two mock calls, idle rearm, caption and UI speaking avatar across board changes, avatar hidden at end, no Muse hardware');
+  console.log('PASS: real Faceboard overlay, /status 200 speaking/idle, one microphone, answer buttons kept, two browser microphone presses, × button during calls, two mock calls, idle rearm, caption and UI speaking avatar across board changes, avatar hidden at end, no Muse hardware');
 } finally{
   if(browser)await browser.close();
   if(adapter&&adapter.exitCode===null){adapter.kill();await once(adapter,'exit');}
