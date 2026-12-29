@@ -50,7 +50,9 @@ npm test
 ```
 
 The tests use no live Muse call.
-A real Muse device needs a separate test.
+The microphone-button to caption path was verified on a real device
+(ThinkPad) on 2026-12-29: pressing the button started a call and the
+actual speech text reached the Faceboard caption.
 
 ## Persistent microphone button
 
@@ -78,7 +80,10 @@ Only use this mode when you want this behavior. The two triggers share one
 microphone and one call. The app does not start a call just because it connects
 to Faceboard again. Press Ctrl+C to stop it.
 
-The hardware and a real Muse voice call still need a separate test.
+Verified on real hardware on 2026-12-29: the microphone button started
+a Muse voice call, `VoiceCall` `on_event` transcript events reached the
+Faceboard caption, and the button was usable again after the call.
+`tests/test_caption_path.py` covers this path with dummy speech text.
 
 ## Speaking avatar
 
