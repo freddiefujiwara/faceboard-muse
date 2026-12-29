@@ -14,6 +14,18 @@ jobs:
       - run: pip install coverage==7.18.1 .
       - run: coverage run -m unittest discover -s tests
       - run: coverage report --fail-under=100
+  npm-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm run test:launcher
+      - run: npm run test:pack
   browser:
     runs-on: ubuntu-24.04
     steps:
