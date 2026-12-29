@@ -3,6 +3,7 @@ import asyncio
 import http.client
 import time
 import json
+import re
 import unicodedata
 
 
@@ -19,6 +20,25 @@ def clean(text, limit=2000):
         result.append(char)
         size += units
     return ''.join(reversed(result))
+
+
+def latest_phrase(text):
+    """Return only the newest sentence of a cumulative transcript.
+
+    Publishing the whole cumulative text showed the same sentence
+    twice on displays that render the caption verbatim
+    (「100。」と「100。100。」が交互に出て幅が変わり、左右に
+    揺れるピロピロ). One phrase, sent once, cannot double up.
+    A phrase repeated verbatim (わかりわかり) collapses to one.
+    """
+    phrases = re.findall(r'[^。！？!?\n]+[。！？!?]*|[。！？!?]+', text.strip())
+    if not phrases:
+        return ''
+    phrase = phrases[-1].strip()
+    half = len(phrase) // 2
+    if half and phrase[:half] == phrase[half:]:
+        phrase = phrase[:half]
+    return phrase[-48:]
 
 
 class FaceboardError(RuntimeError):
@@ -137,6 +157,11 @@ class Bridge:
                     # Cumulative snapshot delta: replace, do not
                     # append (that showed 何か気づ何か気づ duplicates).
                     self.update(event.text)
+                elif self.text.endswith(event.text) and event.text:
+                    # The final sentence sent again as a chunk:
+                    # appending grew 100。 into 100。100。100。 and
+                    # the caption alternated one/two copies.
+                    pass
                 else:
                     self.update(self.text + event.text)
 
@@ -149,7 +174,9 @@ class Bridge:
             self.changed.set()
 
     def publication(self):
-        return self.client.set_caption, (self.text,)
+        # Send the newest phrase only, never the cumulative text:
+        # see latest_phrase for the doubling this prevents.
+        return self.client.set_caption, (latest_phrase(self.text),)
 
     async def run(self):
         # Retry the latest value, never a stale queued transcript.
