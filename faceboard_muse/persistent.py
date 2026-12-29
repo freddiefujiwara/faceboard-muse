@@ -8,6 +8,12 @@ from .bridge import FaceboardClient, FaceboardError
 from .live import LiveUnavailable, log_timing
 
 NETWORK_ERRORS = (OSError, http.client.HTTPException, FaceboardError)
+# How long おやすみなさい stays up after the × button ends a call.
+END_CAPTION_S = 1.5
+# The × button starts disabled and is enabled after this delay:
+# the press that started the call must not land on the × button
+# that replaces the microphone under the same finger/cursor.
+CROSS_ENABLE_DELAY_S = 0.8
 
 
 class OverlayClient(FaceboardClient):
@@ -61,7 +67,7 @@ class OverlayClient(FaceboardClient):
     def reset_overlay(self):
         self.patch({'caption': None, 'avatar': None})
 
-    def set_mic(self, enabled):
+    def set_mic(self, enabled, calling=False):
         # Drop every earlier microphone registration, not just the
         # current id: ad-hoc local scripts used id 'mic' (and other
         # ids) with the same icon, and keeping those next to the
@@ -73,11 +79,21 @@ class OverlayClient(FaceboardClient):
                    if button['id'] not in ('microphone', 'mic')
                    and button.get('icon') != 'microphone']
         if enabled is not None:
-            # Faceboard #25 renders icon:'microphone' as an icon-only
-            # (🎤) button; the label is only the accessible name and
-            # is not shown as text on screen.
-            buttons.append({'id': 'microphone', 'label': 'マイク',
-                            'icon': 'microphone', 'enabled': enabled})
+            if calling:
+                # During a call (including 接続中…) the same place
+                # becomes a × button: pressing it is the opposite
+                # of the wake word, ending the call with
+                # おやすみなさい. The label is shown as text, so
+                # no icon key: current Faceboard only knows the
+                # microphone icon and rejects unknown icons.
+                buttons.append({'id': 'microphone', 'label': '×',
+                                'enabled': enabled})
+            else:
+                # Faceboard #25 renders icon:'microphone' as an
+                # icon-only (🎤) button; the label is only the
+                # accessible name and is not shown as text.
+                buttons.append({'id': 'microphone', 'label': 'マイク',
+                                'icon': 'microphone', 'enabled': enabled})
         self.patch({'buttons': buttons})
 
     def has_mic(self):
@@ -123,7 +139,7 @@ class ButtonDetector:
         return native() if callable(native) else Pcm24To16()
 
 
-async def button_loop(client, detector, stop, retry_delay=.25):
+async def button_loop(client, detector, stop, retry_delay=.25, presses=None):
     """Register on each idle generation; poll only while waiting for activation."""
     registered = False
     while not stop.is_set():
@@ -135,7 +151,13 @@ async def button_loop(client, detector, stop, retry_delay=.25):
                 # display from an earlier call does not stay up.
                 await show_status(client, 'idle', '待機中')
                 registered = True
-            pressed = await asyncio.to_thread(client.wait_press)
+            if presses is not None:
+                try:
+                    pressed = await asyncio.wait_for(presses.get(), .05)
+                except TimeoutError:
+                    pressed = False
+            else:
+                pressed = await asyncio.to_thread(client.wait_press)
             if stop.is_set():
                 return
             if pressed:
@@ -149,9 +171,12 @@ async def button_loop(client, detector, stop, retry_delay=.25):
             await asyncio.sleep(retry_delay)
 
 
-async def set_mic(client, enabled):
+async def set_mic(client, enabled, calling=False):
     try:
-        await asyncio.to_thread(client.set_mic, enabled)
+        if calling:
+            await asyncio.to_thread(client.set_mic, enabled, True)
+        else:
+            await asyncio.to_thread(client.set_mic, enabled)
     except NETWORK_ERRORS:
         return False
     return True
@@ -165,16 +190,59 @@ async def show_status(client, state, caption):
     return True
 
 
+async def press_loop(client, presses, retry_delay=.25):
+    """The single overlay-press waiter for the whole session.
+
+    A cancelled wait_press thread stays registered as a waiter on
+    the Faceboard side for up to its 1 second timeout and would
+    steal the next press (the microphone stayed disabled and no
+    call started). One long-lived waiter routing presses through
+    a queue avoids that: button_loop and end_loop only consume.
+    """
+    while True:
+        try:
+            if await asyncio.to_thread(client.wait_press):
+                presses.put_nowait(True)
+        except NETWORK_ERRORS:
+            await asyncio.sleep(retry_delay)
+
+
+async def end_loop(client, retry_delay=.25, presses=None):
+    """Wait for the × button while a call (or its startup) runs.
+
+    Registering the × button clears any undelivered earlier press
+    on the Faceboard side, so this only sees a fresh × press.
+    """
+    if presses is not None:
+        await presses.get()
+        log_timing('end_press', True)
+        return True
+    while True:
+        try:
+            if await asyncio.to_thread(client.wait_press):
+                log_timing('end_press', True)
+                return True
+        except NETWORK_ERRORS:
+            await asyncio.sleep(retry_delay)
+
+
+async def enable_cross(client):
+    await asyncio.sleep(CROSS_ENABLE_DELAY_S)
+    await set_mic(client, True, calling=True)
+
+
 async def listen(bridge, audio, detector, listener_type, invoke):
     """One microphone, one admission listener, one call at a time."""
     client = bridge.client
+    presses = asyncio.Queue()
+    pressing = asyncio.create_task(press_loop(client, presses))
     try:
         while True:
             listener = listener_type(audio.frames(), detector, realtime=True)
             stop = asyncio.Event()
             # Let SDK reset the detector before the button loop can admit input.
             waiting = asyncio.create_task(listener.wait())
-            buttons = asyncio.create_task(button_loop(client, detector, stop))
+            buttons = asyncio.create_task(button_loop(client, detector, stop, presses=presses))
             try:
                 try:
                     detected = await waiting
@@ -185,7 +253,12 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                     return
                 manual = bool(detector.pressed)
                 log_timing('detect', manual)
-                await set_mic(client, False)
+                # Same place, now a × button (also while 接続中…,
+                # so startup can be cancelled the same way). It
+                # starts disabled; enable_cross turns it on after a
+                # short delay so the starting press cannot land on
+                # it as the finger/cursor lifts.
+                await set_mic(client, False, calling=True)
                 # The VM lookup and Noise transport take time after a
                 # press, so show 接続中… first and switch to
                 # speaking/通話中 only once the transport is ready.
@@ -197,8 +270,22 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                 async def on_ready():
                     await show_status(client, 'speaking', '通話中')
 
+                ended = False
+                call = asyncio.create_task(
+                    invoke(listener, manual=manual, on_ready=on_ready))
+                ending = asyncio.create_task(end_loop(client, presses=presses))
+                enabling = asyncio.create_task(enable_cross(client))
                 try:
-                    await invoke(listener, manual=manual, on_ready=on_ready)
+                    done, _ = await asyncio.wait(
+                        {call, ending}, return_when=asyncio.FIRST_COMPLETED)
+                    if ending in done:
+                        ended = True
+                        call.cancel()
+                    await call
+                except asyncio.CancelledError:
+                    if not ended:
+                        call.cancel()
+                        raise
                 except LiveUnavailable:
                     # No call began. Do not expose SDK errors or pairing values.
                     logging.warning(
@@ -210,12 +297,23 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                     # A failed connection can be retried by a new explicit activation.
                     logging.warning('Muse connection failed. Press the microphone to retry.')
                 finally:
+                    ending.cancel()
+                    enabling.cancel()
+                    await asyncio.gather(ending, enabling,
+                                         return_exceptions=True)
                     bridge.active = False
-                    bridge.update('')
+                    if ended:
+                        bridge.update('おやすみなさい')
+                        await show_status(client, 'idle', 'おやすみなさい')
+                        await asyncio.sleep(END_CAPTION_S)
+                    else:
+                        bridge.update('')
                     await show_status(client, 'idle', '待機中')
             finally:
                 await listener.aclose()
     finally:
+        pressing.cancel()
+        await asyncio.gather(pressing, return_exceptions=True)
         await set_mic(client, None)
         try:
             await asyncio.to_thread(client.reset_overlay)
