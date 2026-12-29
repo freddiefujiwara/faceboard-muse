@@ -1,14 +1,16 @@
 """Start a call with the already paired official Muse Linux SDK."""
 import asyncio
+import logging
 
 
-async def live(bridge, vm_id):
+async def live(bridge, vm_id, audio=None, source=None):
     from musegadget import __version__, config, muse_api, server_hosts, tls
     from musegadget.link_client import DeviceDescription, LinkSession
     from musegadget.voice_audio import LiveAudio
     from musegadget.voice_call import TRANSPORT_READY_TIMEOUT_S, VoiceCall
 
     tls.client_context()
+    logging.getLogger("websockets").setLevel(logging.WARNING)
     state, pairing = config.pairing_state()
     if state != config.VALID:
         raise RuntimeError('Muse pairing is not valid')
@@ -35,13 +37,26 @@ async def live(bridge, vm_id):
     connection = asyncio.create_task(session.run(stop))
     try:
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
-        audio = LiveAudio()
+        owned = audio is None
+        if owned:
+            audio = LiveAudio()
         try:
+            options = {}
+            if source is not None:
+                options = {'speech_timeout': 5.0, 'speech_after_bytes': source.preroll_bytes}
             call = VoiceCall(session, device_id=pairing['node_id'], thread_id=None,
-                             screen=True, on_event=bridge.on_event)
-            return await call.run(audio.frames(), audio, realtime_input=True)
+                             screen=True, on_event=bridge.on_event, **options)
+            try:
+                return await call.run(audio.frames() if source is None else source, audio,
+                                      realtime_input=True)
+            finally:
+                if call.cleanup_cancelled:
+                    raise asyncio.CancelledError()
+                if call.cleanup_error is not None:
+                    raise RuntimeError('Muse call cleanup failed')
         finally:
-            audio.close()
+            if owned:
+                audio.close()
     finally:
         stop.set()
         try:
@@ -49,3 +64,25 @@ async def live(bridge, vm_id):
         except asyncio.TimeoutError:
             connection.cancel()
             await asyncio.gather(connection, return_exceptions=True)
+
+
+async def persistent_live(bridge, vm_id, wake_word=False):
+    from musegadget.voice_audio import LiveAudio
+    from musegadget.wakeword_input import WakeWordInput
+    from .persistent import ButtonDetector, listen
+
+    detector = None
+    if wake_word:
+        from musegadget.wakeword import WakeWordDetector
+        detector = WakeWordDetector()
+    try:
+        audio = LiveAudio()
+        try:
+            async def invoke(source):
+                return await live(bridge, vm_id, audio=audio, source=source)
+            await listen(bridge, audio, ButtonDetector(detector), WakeWordInput, invoke)
+        finally:
+            audio.close()
+    finally:
+        if detector is not None:
+            detector.close()

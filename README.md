@@ -51,3 +51,31 @@ npm test
 
 The tests use no live Muse call.
 A real Muse device needs a separate test.
+
+## Persistent microphone button
+
+Use Faceboard with the overlay API. Faceboard 1.0.6 only supports the
+one-call command above.
+
+```sh
+python -m faceboard_muse --vm-id YOUR_VM_ID --persistent
+```
+
+Click the microphone button to start a call. The button turns off during a
+call. It turns on again after the call ends. The caption stays in the overlay
+when the board changes. The app does not edit a board or its buttons.
+
+Add `--wake-word` to listen for Hey Muse and the button at the same time.
+
+```sh
+python -m faceboard_muse --vm-id YOUR_VM_ID --persistent --wake-word
+```
+
+Use the official SDK wake-word dependencies for this mode. The SDK reads audio
+locally while it waits. After you click or say Hey Muse, the SDK sends a call
+with up to one second of pre-roll audio. The wake word may detect a false wake.
+Only use this mode when you want this behavior. The two triggers share one
+microphone and one call. The app does not start a call just because it connects
+to Faceboard again. Press Ctrl+C to stop it.
+
+The hardware and a real Muse voice call still need a separate test.

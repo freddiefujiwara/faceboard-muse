@@ -17,11 +17,18 @@ async def demo(bridge):
 
 
 async def run(args):
-    bridge = Bridge(FaceboardClient(args.port))
+    if args.persistent:
+        from .persistent import OverlayClient
+        bridge = Bridge(OverlayClient(args.port))
+    else:
+        bridge = Bridge(FaceboardClient(args.port))
     worker = asyncio.create_task(bridge.run())
     try:
         if args.demo:
             await demo(bridge)
+        elif args.persistent:
+            from .live import persistent_live
+            await persistent_live(bridge, args.vm_id, args.wake_word)
         else:
             from .live import live
             await live(bridge, args.vm_id)
@@ -36,7 +43,11 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--demo', action='store_true', help='Use demo text. No Muse call.')
     mode.add_argument('--vm-id', help='Start a live call with this paired Muse VM.')
+    parser.add_argument('--persistent', action='store_true', help='Wait for the microphone button.')
+    parser.add_argument('--wake-word', action='store_true', help='Also listen locally for Hey Muse.')
     args = parser.parse_args(argv)
+    if args.wake_word and (not args.persistent or args.demo):
+        parser.error('--wake-word needs --persistent and --vm-id')
     try:
         asyncio.run(run(args))
     except KeyboardInterrupt:

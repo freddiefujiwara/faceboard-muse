@@ -8,7 +8,7 @@ from faceboard_muse.live import live
 
 class TestLive(unittest.IsolatedAsyncioTestCase):
     async def test_live_paths(self):
-        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok'):
+        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok','shared','cleanup_error','cleanup_cancelled'):
             with self.subTest(case=case):
                 config=Mock(VALID='valid')
                 config.pairing_state.return_value=('invalid' if case=='invalid' else 'valid',{'access_token':'fake','node_id':'node'})
@@ -26,7 +26,7 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                 link=Mock(LinkSession=Mock(return_value=session))
                 audio=Mock()
                 audio_mod=Mock(LiveAudio=Mock(return_value=audio))
-                call=Mock(run=AsyncMock(side_effect=RuntimeError() if case=='call_error' else None))
+                call=Mock(cleanup_error='failed' if case=='cleanup_error' else None,cleanup_cancelled=case=='cleanup_cancelled',run=AsyncMock(side_effect=RuntimeError() if case=='call_error' else None))
                 voice=Mock(TRANSPORT_READY_TIMEOUT_S=1,VoiceCall=Mock(return_value=call))
                 package=types.ModuleType('musegadget')
                 package.__version__='fake'
@@ -39,8 +39,16 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                     'musegadget.link_client':link,'musegadget.voice_audio':audio_mod,
                     'musegadget.voice_call':voice}
                 with patch.dict(sys.modules,modules):
-                    if case in ('invalid','bad_vm','bad_status','transport_error','call_error'):
+                    if case in ('invalid','bad_vm','bad_status','transport_error','call_error','cleanup_error'):
                         with self.assertRaises(RuntimeError):
+                            await live(bridge,'vm')
+                    elif case=='shared':
+                        source=Mock(preroll_bytes=100)
+                        await live(bridge,'vm',audio=audio,source=source)
+                        call.run.assert_awaited_once_with(source,audio,realtime_input=True)
+                        audio.close.assert_not_called()
+                    elif case=='cleanup_cancelled':
+                        with self.assertRaises(asyncio.CancelledError):
                             await live(bridge,'vm')
                     else:
                         await live(bridge,'vm')
@@ -51,3 +59,23 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(kwargs['run_command']('test'),{'ok':False,'error':'unsupported command'})
                     kwargs['owner_guard']()
                     config.pairing_is.assert_called_once_with('owner')
+
+    async def test_persistent_live(self):
+        from faceboard_muse.live import persistent_live
+        for wake in (False,True):
+            audio=Mock()
+            detector=Mock()
+            modules={'musegadget.voice_audio':Mock(LiveAudio=Mock(return_value=audio)),
+                     'musegadget.wakeword_input':Mock(),
+                     'musegadget.wakeword':Mock(WakeWordDetector=Mock(return_value=detector))}
+            async def fake_listen(bridge, actual_audio, actual_detector, listener_type, invoke):
+                self.assertIs(audio,actual_audio)
+                await invoke('source')
+            with patch.dict(sys.modules,modules), patch('faceboard_muse.persistent.listen',new=AsyncMock(side_effect=fake_listen)),patch('faceboard_muse.live.live',new=AsyncMock()) as call:
+                await persistent_live(Mock(),'vm',wake)
+                call.assert_awaited_once()
+                audio.close.assert_called_once()
+                if wake:
+                    detector.close.assert_called_once()
+                else:
+                    detector.close.assert_not_called()
