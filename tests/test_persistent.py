@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from faceboard_muse.bridge import FaceboardError
+from faceboard_muse.live import LiveUnavailable
 from faceboard_muse.persistent import OverlayClient, ButtonDetector, button_loop, set_mic, show_status, listen
 
 
@@ -164,6 +165,32 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
                           ('idle','待機中'),('speaking','通話中'),('idle','待機中'),
                           ('idle','待機中')])
         self.assertEqual(bridge.client.set_mic.call_args.args,(None,))
+
+    async def test_unavailable_call_rearms_without_leaking(self):
+        bridge = Mock()
+        bridge.client.wait_press.return_value = True
+        listeners = [Mock(wait=AsyncMock(return_value=True), aclose=AsyncMock())
+                     for _ in range(2)]
+        listeners.append(Mock(wait=AsyncMock(return_value=False), aclose=AsyncMock()))
+        invoke = AsyncMock(side_effect=[LiveUnavailable('private-exception-value'), None])
+        with self.assertLogs(level='WARNING') as logs:
+            await listen(bridge, Mock(), ButtonDetector(), Mock(side_effect=listeners), invoke)
+        self.assertEqual(invoke.await_count, 2)
+        self.assertEqual([c.args for c in bridge.client.set_mic.call_args_list],
+                         [(True,), (False,), (True,), (False,), (True,), (None,)])
+        self.assertIn('MUSEGADGET_STATE_DIR', logs.output[0])
+        self.assertNotIn('private-exception-value', logs.output[0])
+
+    async def test_fatal_runtime_error_is_not_hidden(self):
+        bridge = Mock()
+        bridge.client.wait_press.return_value = True
+        listener = Mock(wait=AsyncMock(return_value=True), aclose=AsyncMock())
+        invoke = AsyncMock(side_effect=RuntimeError('fatal cleanup'))
+        with self.assertRaises(RuntimeError):
+            await listen(bridge, Mock(), ButtonDetector(), Mock(return_value=listener), invoke)
+        self.assertEqual(invoke.await_count, 1)
+        self.assertEqual(bridge.client.set_mic.call_args.args, (None,))
+        listener.aclose.assert_awaited_once()
 
     async def test_cancel_cleanup(self):
         bridge=Mock()
