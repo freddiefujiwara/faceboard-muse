@@ -85,6 +85,39 @@ a Muse voice call, `VoiceCall` `on_event` transcript events reached the
 Faceboard caption, and the button was usable again after the call.
 `tests/test_caption_path.py` covers this path with dummy speech text.
 
+### Reproduce from this repository alone
+
+No extra device script is needed. The verified path is implemented in
+this repository:
+
+- `faceboard_muse/persistent.py`: registers the microphone button,
+  waits for a press, disables the button during the call, and re-arms
+  it afterwards.
+- `faceboard_muse/live.py`: opens the SDK link session with
+  `app_id='hatch-web'` (required; the call does not start without it),
+  creates `VoiceCall(..., on_event=bridge.on_event)`, and runs it as
+  `call.run(audio.frames(), audio, realtime_input=True)` in that
+  argument order.
+- `faceboard_muse/bridge.py`: receives `TranscriptDelta` /
+  `TranscriptDone` events in `Bridge.on_event` and publishes the text
+  as the Faceboard caption (`POST /status`, or the overlay caption in
+  persistent mode).
+
+To reproduce on a paired device:
+
+1. Start Faceboard (with the overlay API for persistent mode).
+2. Install the official Muse Linux SDK voice extra and this app in
+   the same Python environment, as above. Pairing and credentials stay
+   inside the SDK; this app never reads or stores credential values
+   itself, and none belong in this repository.
+3. Run `python -m faceboard_muse --vm-id YOUR_VM_ID --persistent`.
+4. Press the microphone button and speak. The caption shows the actual
+   speech text, the button is disabled during the call, and it becomes
+   usable again after the call ends.
+
+`tests/test_live.py` pins the `app_id`, the `on_event` wiring, and the
+`call.run` argument order with dummy values only.
+
 ## Speaking avatar
 
 Export the speaking Board JSON from Faceboard UI to a file. Use the
