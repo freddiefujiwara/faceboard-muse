@@ -31,12 +31,17 @@ let browser, adapter;
 try{
   await once(server.stdout,'data');
   await show('start');
+  const previous=JSON.parse(readFileSync(process.env.FACEBOARD_AVATAR_BOARD,'utf8'));
+  const stale=await fetch(base+'/overlay',{method:'POST',headers,body:JSON.stringify({caption:'stale caption',avatar:previous,buttons:[{id:'microphone',label:'Previous mic',enabled:false}]})});
+  assert.equal(stale.status,200);
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
   const page=await browser.newPage();
   await page.goto(base);
   adapter=spawn(process.env.PYTHON||'python3',['-m','tests.overlay_fixture',String(port),process.env.FACEBOARD_AVATAR_BOARD],{stdio:'inherit'});
   for(let i=1;i<=2;i++){
     await waitFor(async()=> (await overlay()).buttons.some(b=>b.id==='microphone'&&b.enabled));
+    assert.equal((await overlay()).caption,null);
+    assert.equal((await overlay()).avatar,null);
     const mic=page.getByRole('button',{name:'🎤 話す',exact:true});
     await mic.click();
     await waitFor(async()=> (await overlay()).caption==='テスト発話 '+i);

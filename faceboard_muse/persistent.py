@@ -33,6 +33,9 @@ class OverlayClient(FaceboardClient):
     def set_caption(self, text):
         self.patch({'caption': text or None})
 
+    def reset_overlay(self):
+        self.patch({'caption': None, 'avatar': None})
+
     def set_mic(self, enabled):
         buttons = [button for button in self.overlay() if button['id'] != 'microphone']
         if enabled is not None:
@@ -88,6 +91,7 @@ async def button_loop(client, detector, stop, retry_delay=.25):
     while not stop.is_set():
         try:
             if not registered:
+                await asyncio.to_thread(client.reset_overlay)
                 await asyncio.to_thread(client.set_mic, True)
                 registered = True
             pressed = await asyncio.to_thread(client.wait_press)
@@ -142,3 +146,7 @@ async def listen(bridge, audio, detector, listener_type, invoke):
                 await listener.aclose()
     finally:
         await set_mic(client, None)
+        try:
+            await asyncio.to_thread(client.reset_overlay)
+        except NETWORK_ERRORS:
+            pass

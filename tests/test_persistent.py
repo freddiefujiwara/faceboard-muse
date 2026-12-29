@@ -32,6 +32,8 @@ class TestOverlay(unittest.TestCase):
                     request.assert_called_with('POST','/overlay',{'caption':None})
                     self.client.set_caption('hi')
                     request.assert_called_with('POST','/overlay',{'caption':'hi'})
+                    self.client.reset_overlay()
+                    request.assert_called_with('POST','/overlay',{'caption':None,'avatar':None})
                 else:
                     with self.assertRaises(FaceboardError):
                         self.client.set_caption('hi')
@@ -90,6 +92,7 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         await button_loop(client,detector,stop,0)
         self.assertTrue(detector.pressed)
         self.assertEqual(client.set_mic.call_count,3)
+        self.assertEqual(client.reset_overlay.call_count,3)
 
     async def test_stopped(self):
         client=Mock()
@@ -167,3 +170,11 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls),2)
         self.assertTrue(all(listener.closed for listener in calls))
         self.assertEqual(active,0)
+
+    async def test_shutdown_disconnected(self):
+        bridge=Mock()
+        bridge.client.reset_overlay.side_effect=OSError()
+        listener=Mock(wait=AsyncMock(return_value=False),aclose=AsyncMock())
+        await listen(bridge,Mock(),ButtonDetector(),Mock(return_value=listener),AsyncMock())
+        bridge.client.reset_overlay.assert_called()
+        self.assertEqual(bridge.client.set_mic.call_args.args,(None,))
