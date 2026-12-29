@@ -34,26 +34,32 @@ try{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
   const page=await browser.newPage();
   await page.goto(base);
-  adapter=spawn(process.env.PYTHON||'python3',['-m','tests.overlay_fixture',String(port)],{stdio:'inherit'});
+  adapter=spawn(process.env.PYTHON||'python3',['-m','tests.overlay_fixture',String(port),process.env.FACEBOARD_AVATAR_BOARD],{stdio:'inherit'});
   for(let i=1;i<=2;i++){
     await waitFor(async()=> (await overlay()).buttons.some(b=>b.id==='microphone'&&b.enabled));
     const mic=page.getByRole('button',{name:'🎤 話す',exact:true});
     await mic.click();
     await waitFor(async()=> (await overlay()).caption==='テスト発話 '+i);
     assert.equal((await overlay()).buttons.find(b=>b.id==='microphone').enabled,false);
+    await waitFor(async()=>Boolean((await overlay()).avatar));
+    await page.locator('#mini-board').waitFor({state:'visible'});
     const before=await overlay();
     assert.equal(before.caption,'テスト発話 '+i);
     await show('during-'+i);
     assert.equal((await overlay()).caption,before.caption);
+    assert.deepEqual((await overlay()).avatar,before.avatar);
     await page.waitForFunction(text=>document.body.innerText.includes(text),before.caption);
     assert.equal((await screen()).screen.id,'during-'+i);
     await show('finish-'+i);
+    await waitFor(async()=> (await overlay()).avatar===null);
+    await page.locator('#mini-board').waitFor({state:'hidden'});
   }
   const [code]=await once(adapter,'exit');
   assert.equal(code,0);
   assert.deepEqual((await overlay()).buttons,[]);
   assert.equal((await overlay()).caption,null);
-  console.log('PASS: real Faceboard overlay, two browser microphone presses, two mock calls, idle rearm, caption across board changes, no Muse hardware');
+  assert.equal((await overlay()).avatar,null);
+  console.log('PASS: real Faceboard overlay, two browser microphone presses, two mock calls, idle rearm, caption and UI speaking avatar across board changes, avatar hidden at end, no Muse hardware');
 } finally{
   if(browser)await browser.close();
   if(adapter&&adapter.exitCode===null){adapter.kill();await once(adapter,'exit');}

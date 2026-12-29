@@ -20,6 +20,10 @@ class TestCLI(unittest.TestCase):
                 main(['--demo'])
             self.assertEqual(ctx.exception.code,1)
 
+    def test_invalid_avatar(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(['--demo','--avatar-board','file'])
+
     def test_invalid_wake(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             main(['--demo','--wake-word'])
@@ -45,6 +49,13 @@ class TestRun(unittest.IsolatedAsyncioTestCase):
 
     async def test_persistent(self):
         with patch('faceboard_muse.persistent.OverlayClient') as client, patch('faceboard_muse.live.persistent_live',new=AsyncMock()) as live:
-            await run(Mock(demo=False,persistent=True,wake_word=True,port=2525,vm_id='vm'))
+            await run(Mock(demo=False,persistent=True,avatar_board=None,wake_word=True,port=2525,vm_id='vm'))
             live.assert_awaited_once()
             client.return_value.set_caption.assert_called_once_with('')
+
+    async def test_avatar(self):
+        from unittest.mock import mock_open
+        with patch('faceboard_muse.persistent.OverlayClient') as client, patch('pathlib.Path.read_text',return_value='{"schema":2}'),patch('faceboard_muse.live.persistent_live',new=AsyncMock()) as live:
+            await run(Mock(demo=False,persistent=True,avatar_board='example',wake_word=True,port=2525,vm_id='vm'))
+            live.assert_awaited_once()
+            client.return_value.patch.assert_called_once_with({'caption':None,'avatar':None})

@@ -1,6 +1,8 @@
 """Command line entry point."""
 import argparse
 import asyncio
+import json
+from pathlib import Path
 from dataclasses import make_dataclass
 from .bridge import Bridge, FaceboardClient
 
@@ -19,7 +21,13 @@ async def demo(bridge):
 async def run(args):
     if args.persistent:
         from .persistent import OverlayClient
-        bridge = Bridge(OverlayClient(args.port))
+        client = OverlayClient(args.port)
+        if args.avatar_board:
+            from .avatar import AvatarBridge
+            board = json.loads(Path(args.avatar_board).read_text(encoding='utf-8'))
+            bridge = AvatarBridge(client, board)
+        else:
+            bridge = Bridge(client)
     else:
         bridge = Bridge(FaceboardClient(args.port))
     worker = asyncio.create_task(bridge.run())
@@ -44,8 +52,11 @@ def main(argv=None):
     mode.add_argument('--demo', action='store_true', help='Use demo text. No Muse call.')
     mode.add_argument('--vm-id', help='Start a live call with this paired Muse VM.')
     parser.add_argument('--persistent', action='store_true', help='Wait for the microphone button.')
+    parser.add_argument('--avatar-board', help='Faceboard UI speaking avatar Board JSON file.')
     parser.add_argument('--wake-word', action='store_true', help='Also listen locally for Hey Muse.')
     args = parser.parse_args(argv)
+    if args.avatar_board and not args.persistent:
+        parser.error('--avatar-board needs --persistent')
     if args.wake_word and (not args.persistent or args.demo):
         parser.error('--wake-word needs --persistent and --vm-id')
     try:

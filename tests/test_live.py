@@ -8,7 +8,7 @@ from faceboard_muse.live import live
 
 class TestLive(unittest.IsolatedAsyncioTestCase):
     async def test_live_paths(self):
-        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok','shared','cleanup_error','cleanup_cancelled'):
+        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok','shared','cleanup_error','cleanup_cancelled','avatar'):
             with self.subTest(case=case):
                 config=Mock(VALID='valid')
                 config.pairing_state.return_value=('invalid' if case=='invalid' else 'valid',{'access_token':'fake','node_id':'node'})
@@ -35,6 +35,9 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                 package.server_hosts=Mock()
                 package.tls=Mock()
                 bridge=Mock()
+                if case=='avatar':
+                    from faceboard_muse.avatar import AvatarBridge
+                    bridge=AvatarBridge(Mock(),{})
                 modules={'musegadget':package,
                     'musegadget.link_client':link,'musegadget.voice_audio':audio_mod,
                     'musegadget.voice_call':voice}

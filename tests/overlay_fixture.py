@@ -1,18 +1,24 @@
 """Run the actual overlay coordinator with test audio; no Muse calls."""
 import asyncio
 import sys
-from faceboard_muse.bridge import Bridge
+import json
+from pathlib import Path
+from faceboard_muse.avatar import AvatarBridge, PlaybackOutput
 from faceboard_muse.cli import ResponseStarted, TranscriptDone
 from faceboard_muse.persistent import OverlayClient, ButtonDetector, listen
 
 
 async def main():
-    bridge = Bridge(OverlayClient(int(sys.argv[1])))
+    board = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    bridge = AvatarBridge(OverlayClient(int(sys.argv[1])), board)
     detector = ButtonDetector()
     calls = 0
     class Audio:
+        output_latency = .2
         def frames(self):
             return None
+        def write(self, pcm):
+            return len(pcm)
     class Listener:
         def __init__(self, *args, **kwargs):
             pass
@@ -25,6 +31,8 @@ async def main():
             return True
         async def aclose(self):
             pass
+    audio = Audio()
+    output = PlaybackOutput(audio, bridge)
     async def invoke(source):
         nonlocal calls
         calls += 1
@@ -32,14 +40,16 @@ async def main():
         bridge.on_event(TranscriptDone(str(calls), f'テスト発話 {calls}'))
         # Keep the call open until the test sees the new caption after a board change.
         for _ in range(100):
+            output.write(b"\xff\x01" * 960)
             await asyncio.sleep(.05)
             screen = bridge.client.screen()
             if screen == f'finish-{calls}':
+                output.finish()
                 return
         raise RuntimeError('Test did not finish call')
     worker = asyncio.create_task(bridge.run())
     try:
-        await listen(bridge, Audio(), detector, Listener, invoke)
+        await listen(bridge, audio, detector, Listener, invoke)
     finally:
         bridge.close()
         await worker

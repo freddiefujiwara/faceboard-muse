@@ -46,10 +46,14 @@ async def live(bridge, vm_id, audio=None, source=None):
                 options = {'speech_timeout': 5.0, 'speech_after_bytes': source.preroll_bytes}
             call = VoiceCall(session, device_id=pairing['node_id'], thread_id=None,
                              screen=True, on_event=bridge.on_event, **options)
+            from .avatar import output_for
+            output = output_for(bridge, audio)
             try:
-                return await call.run(audio.frames() if source is None else source, audio,
+                return await call.run(audio.frames() if source is None else source, output,
                                       realtime_input=True)
             finally:
+                if output is not audio:
+                    output.finish()
                 if call.cleanup_cancelled:
                     raise asyncio.CancelledError()
                 if call.cleanup_error is not None:

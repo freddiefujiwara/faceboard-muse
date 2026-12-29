@@ -79,3 +79,31 @@ microphone and one call. The app does not start a call just because it connects
 to Faceboard again. Press Ctrl+C to stop it.
 
 The hardware and a real Muse voice call still need a separate test.
+
+## Speaking avatar
+
+Export the speaking Board JSON from Faceboard UI to a file. Use the
+`speakingAvatarBoard` export. Do not copy the face design into this app.
+
+```sh
+python -m faceboard_muse --vm-id YOUR_VM_ID --persistent --wake-word --avatar-board speaking-avatar.json
+```
+
+The overlay shows the avatar while the SDK queues audible speech. The app
+uses the audio output queue and device latency to estimate the end of speech.
+It hides the avatar when the audio stops or the call ends. The timing still
+needs a test on real audio hardware.
+
+## Test the overlay
+
+Use a Faceboard build with the overlay API and a speaking avatar JSON file
+from Faceboard UI.
+
+```sh
+FACEBOARD_OVERLAY_PACKAGE=/path/to/faceboard \
+FACEBOARD_AVATAR_BOARD=/path/to/speaking-avatar.json \
+node tests/overlay-integration.mjs
+```
+
+This test uses fake audio, two real browser button presses, and a real local
+Faceboard server. It does not start a Muse call.
