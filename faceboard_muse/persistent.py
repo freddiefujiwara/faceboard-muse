@@ -42,11 +42,11 @@ class OverlayClient(FaceboardClient):
         while a call is in progress.
         """
         screen_id = self.screen()
-        # Clear old-style screen (answer) buttons: in persistent mode
-        # the only control is the overlay microphone, so leaving the
-        # screen buttons in place shows two sets of controls.
+        # Faceboard accepts only id/face/caption here and rejects
+        # anything else (HTTP 400), so never send buttons: the
+        # screen's normal answer buttons must stay untouched.
         payload = {'id': screen_id, 'face': {'state': state},
-                   'caption': caption, 'buttons': []}
+                   'caption': caption}
         status, _ = self.request('POST', '/status', payload)
         if status in (400, 409):
             next_id = self.screen()
@@ -63,7 +63,10 @@ class OverlayClient(FaceboardClient):
         # Drop every earlier microphone registration, not just the
         # current id: ad-hoc local scripts used id 'mic' (and other
         # ids) with the same icon, and keeping those next to the
-        # 'microphone' button showed two microphone buttons.
+        # 'microphone' button showed two microphone buttons. This
+        # goes through the overlay API only; it never touches the
+        # screen's normal answer buttons. If a legacy script keeps
+        # re-registering, stop that script itself (see README).
         buttons = [button for button in self.overlay()
                    if button['id'] not in ('microphone', 'mic')
                    and button.get('icon') != 'microphone']
