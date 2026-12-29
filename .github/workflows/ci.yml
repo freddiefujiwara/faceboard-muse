@@ -27,3 +27,34 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm test
+  overlay-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: freddiefujiwara/faceboard
+          ref: 99a3bce495cf7ee4fa0403e159e56db2bbfc16c2
+          path: deps/faceboard
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: freddiefujiwara/faceboard-ui
+          ref: 3cdc15518abf3f2f2c00d0b81390a883671ef3db
+          path: deps/faceboard-ui
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm ci --prefix deps/faceboard
+      - run: npm ci --prefix deps/faceboard-ui
+      - run: npx playwright install --with-deps chromium
+      - run: node --input-type=module -e 'import {speakingAvatarBoard} from "./deps/faceboard-ui/src/initial-boards.mjs"; console.log(JSON.stringify(speakingAvatarBoard))' > speaking-avatar.json
+      - run: node tests/overlay-integration.mjs
+        env:
+          FACEBOARD_OVERLAY_PACKAGE: deps/faceboard
+          FACEBOARD_AVATAR_BOARD: speaking-avatar.json

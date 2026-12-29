@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import signal
 from pathlib import Path
 from dataclasses import make_dataclass
 from .bridge import Bridge, FaceboardClient
@@ -31,6 +32,14 @@ async def run(args):
     else:
         bridge = Bridge(FaceboardClient(args.port))
     worker = asyncio.create_task(bridge.run())
+    loop = asyncio.get_running_loop()
+    signal_installed = False
+    if args.persistent:
+        try:
+            loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+            signal_installed = True
+        except NotImplementedError:
+            pass  # Windows does not provide event-loop signal handlers.
     try:
         if args.demo:
             await demo(bridge)
@@ -41,8 +50,12 @@ async def run(args):
             from .live import live
             await live(bridge, args.vm_id)
     finally:
-        bridge.close(clear=not args.demo)
-        await worker
+        try:
+            bridge.close(clear=not args.demo)
+            await worker
+        finally:
+            if signal_installed:
+                loop.remove_signal_handler(signal.SIGTERM)
 
 
 def main(argv=None):
@@ -61,7 +74,7 @@ def main(argv=None):
         parser.error('--wake-word needs --persistent and --vm-id')
     try:
         asyncio.run(run(args))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         return 130
     except (ImportError, OSError, RuntimeError, ValueError) as exc:
         parser.exit(1, f'Faceboard Muse failed: {type(exc).__name__}\n')

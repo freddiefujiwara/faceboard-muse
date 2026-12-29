@@ -15,6 +15,8 @@ class TestCLI(unittest.TestCase):
             run_mock.assert_awaited_once()
         with patch('faceboard_muse.cli.run', new=AsyncMock(side_effect=KeyboardInterrupt)):
             self.assertEqual(main(['--demo']),130)
+        with patch('faceboard_muse.cli.run', new=AsyncMock(side_effect=asyncio.CancelledError)):
+            self.assertEqual(main(['--demo']),130)
         with patch('faceboard_muse.cli.run', new=AsyncMock(side_effect=RuntimeError)), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 main(['--demo'])
@@ -59,3 +61,7 @@ class TestRun(unittest.IsolatedAsyncioTestCase):
             await run(Mock(demo=False,persistent=True,avatar_board='example',wake_word=True,port=2525,vm_id='vm'))
             live.assert_awaited_once()
             client.return_value.patch.assert_called_once_with({'caption':None,'avatar':None})
+
+    async def test_signal_unavailable(self):
+        with patch('faceboard_muse.persistent.OverlayClient'),patch('faceboard_muse.live.persistent_live',new=AsyncMock()),patch.object(asyncio.get_running_loop(),'add_signal_handler',side_effect=NotImplementedError):
+            await run(Mock(demo=False,persistent=True,avatar_board=None,wake_word=False,port=2525,vm_id='vm'))
