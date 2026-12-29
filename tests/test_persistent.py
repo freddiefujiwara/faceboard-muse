@@ -40,7 +40,12 @@ class TestOverlay(unittest.TestCase):
 
     def test_mic(self):
         other={'id':'other','label':'OK','enabled':True}
-        with patch.object(self.client,'overlay',return_value=[other,{'id':'microphone'}]),patch.object(self.client,'patch') as send:
+        # Legacy ad-hoc registrations (id 'mic', or any other id with
+        # the microphone icon) must not survive next to the current
+        # button: that showed two microphone buttons on the device.
+        legacy=[{'id':'mic','label':'mic','icon':'microphone','enabled':True},
+                {'id':'old','label':'マイク','icon':'microphone','enabled':True}]
+        with patch.object(self.client,'overlay',return_value=[other,{'id':'microphone'}]+legacy),patch.object(self.client,'patch') as send:
             self.client.set_mic(True)
             send.assert_called_with({'buttons':[other,{'id':'microphone','label':'マイク','icon':'microphone','enabled':True}]})
             self.client.set_mic(None)
@@ -51,7 +56,9 @@ class TestOverlay(unittest.TestCase):
         # screen changed, reject otherwise.
         with patch.object(self.client,'screen',side_effect=['a']),patch.object(self.client,'request',return_value=(200,b'')) as request:
             self.client.set_status('speaking','通話中')
-            request.assert_called_with('POST','/status',{'id':'a','face':{'state':'speaking'},'caption':'通話中'})
+            # buttons:[] clears old-style screen answer buttons so
+            # they do not show next to the overlay microphone.
+            request.assert_called_with('POST','/status',{'id':'a','face':{'state':'speaking'},'caption':'通話中','buttons':[]})
         with patch.object(self.client,'screen',side_effect=['a','b']),patch.object(self.client,'request',side_effect=[(409,b''),(200,b'')]) as request:
             self.client.set_status('idle','待機中')
             self.assertEqual(request.call_args.args[2]['id'],'b')
@@ -148,9 +155,12 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         # Each call: 通話中 on press, cleared at the end.
         self.assertEqual([c.args for c in bridge.update.call_args_list],
                          [('通話中',),('',),('通話中',),('',)])
+        # idle/待機中 while waiting (registration), speaking/通話中
+        # during each call, back to idle/待機中 afterwards.
         self.assertEqual([c.args for c in bridge.client.set_status.call_args_list],
-                         [('speaking','通話中'),('idle','待機中'),
-                          ('speaking','通話中'),('idle','待機中')])
+                         [('idle','待機中'),('speaking','通話中'),('idle','待機中'),
+                          ('idle','待機中'),('speaking','通話中'),('idle','待機中'),
+                          ('idle','待機中')])
         self.assertEqual(bridge.client.set_mic.call_args.args,(None,))
 
     async def test_cancel_cleanup(self):

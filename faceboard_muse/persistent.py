@@ -42,8 +42,11 @@ class OverlayClient(FaceboardClient):
         while a call is in progress.
         """
         screen_id = self.screen()
+        # Clear old-style screen (answer) buttons: in persistent mode
+        # the only control is the overlay microphone, so leaving the
+        # screen buttons in place shows two sets of controls.
         payload = {'id': screen_id, 'face': {'state': state},
-                   'caption': caption}
+                   'caption': caption, 'buttons': []}
         status, _ = self.request('POST', '/status', payload)
         if status in (400, 409):
             next_id = self.screen()
@@ -57,7 +60,13 @@ class OverlayClient(FaceboardClient):
         self.patch({'caption': None, 'avatar': None})
 
     def set_mic(self, enabled):
-        buttons = [button for button in self.overlay() if button['id'] != 'microphone']
+        # Drop every earlier microphone registration, not just the
+        # current id: ad-hoc local scripts used id 'mic' (and other
+        # ids) with the same icon, and keeping those next to the
+        # 'microphone' button showed two microphone buttons.
+        buttons = [button for button in self.overlay()
+                   if button['id'] not in ('microphone', 'mic')
+                   and button.get('icon') != 'microphone']
         if enabled is not None:
             # Faceboard #25 renders icon:'microphone' as an icon-only
             # (🎤) button; the label is only the accessible name and
@@ -117,6 +126,9 @@ async def button_loop(client, detector, stop, retry_delay=.25):
             if not registered:
                 await asyncio.to_thread(client.reset_overlay)
                 await asyncio.to_thread(client.set_mic, True)
+                # Waiting again: idle/待機中, so a stale speaking
+                # display from an earlier call does not stay up.
+                await show_status(client, 'idle', '待機中')
                 registered = True
             pressed = await asyncio.to_thread(client.wait_press)
             if stop.is_set():
