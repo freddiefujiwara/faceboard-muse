@@ -24,7 +24,14 @@ class FakeOverlayClient(OverlayClient):
     def __init__(self):
         super().__init__()
         self.events = []
-        self.buttons = []
+        # Stale registrations from ad-hoc local scripts: keeping
+        # these next to the current button showed two microphones.
+        self.buttons = [
+            {'id': 'mic', 'label': 'mic', 'icon': 'microphone',
+             'enabled': True},
+            {'id': 'old', 'label': 'マイク', 'icon': 'microphone',
+             'enabled': True},
+        ]
         self.caption = None
         self.presses = [True]
 
@@ -43,6 +50,9 @@ class FakeOverlayClient(OverlayClient):
         if method == 'POST' and path == '/status':
             self.events.append(
                 ('status', payload['face']['state'], payload['caption']))
+            # Old-style screen answer buttons are cleared, not left
+            # next to the overlay microphone.
+            self.events.append(('screen_buttons', payload['buttons']))
             return 200, b'{}'
         if method == 'POST' and path == '/overlay':
             if 'buttons' in payload:
@@ -144,10 +154,19 @@ class TestCaptionPath(unittest.IsolatedAsyncioTestCase):
         # Icon-only microphone, speaking/通話中 during the call (before
         # the transcript), idle/待機中 after it.
         self.assertIn(('mic_icon', 'microphone'), client.events)
+        # Exactly one microphone button remains: the legacy 'mic'
+        # and icon duplicates were removed on registration, and the
+        # button itself is removed at shutdown.
+        self.assertEqual(client.buttons, [])
         statuses = [event for event in client.events
                     if event[0] == 'status']
-        self.assertEqual(statuses, [('status', 'speaking', '通話中'),
+        self.assertEqual(statuses, [('status', 'idle', '待機中'),
+                                    ('status', 'speaking', '通話中'),
+                                    ('status', 'idle', '待機中'),
                                     ('status', 'idle', '待機中')])
+        self.assertTrue(all(event == ('screen_buttons', [])
+                            for event in client.events
+                            if event[0] == 'screen_buttons'))
         speaking = client.events.index(('status', 'speaking', '通話中'))
         self.assertLess(speaking, first_caption)
 

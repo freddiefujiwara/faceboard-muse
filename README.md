@@ -65,7 +65,8 @@ python -m faceboard_muse --vm-id YOUR_VM_ID --persistent
 
 Click the microphone button to start a call. The button turns off during a
 call. It turns on again after the call ends. The caption stays in the overlay
-when the board changes. The app does not edit a board or its buttons.
+when the board changes. The app does not edit a board; in persistent
+mode it owns the overlay controls and clears old-style screen buttons.
 
 The microphone and caption live in the Faceboard `/overlay`, not in the
 screen answer buttons. The microphone button is
@@ -73,9 +74,14 @@ screen answer buttons. The microphone button is
 (with `enabled:false` during a call), as supported by Faceboard #25
 (compact overlay controls). Faceboard #25 draws `icon:"microphone"` as
 an icon-only (🎤) button; the label is only the accessible name and is
-not shown as text. After a press the screen shows speaking/通話中 (not
-waiting), transcript events update the overlay caption, and the screen
-returns to idle/待機中 when the call ends.
+not shown as text. While waiting the screen shows idle/待機中. After a
+press the screen shows speaking/通話中 (not waiting), transcript events
+(`TranscriptDelta` / `TranscriptDone`) update the overlay caption, and
+the screen returns to idle/待機中 when the call ends. Registering the
+microphone removes earlier microphone registrations (including the
+legacy `mic` id and any other button with the microphone icon), and
+the status update clears old-style screen answer buttons, so only one
+microphone button is shown.
 
 Add `--wake-word` to listen for Hey Muse and the button at the same time.
 
