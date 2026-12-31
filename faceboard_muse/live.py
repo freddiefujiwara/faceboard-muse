@@ -17,6 +17,10 @@ MANUAL_SPEECH_TIMEOUT_S = 20.0
 WAKE_SPEECH_TIMEOUT_S = 5.0
 VM_CACHE_TTL_S = 120.0
 VM_WARM_INTERVAL_S = 60.0
+# Fixed public VoiceCall.run() outcomes. Never log arbitrary SDK text.
+CALL_END_REASONS = (
+    "remote_stop", "remote_end", "idle_timeout", "overall_timeout", "no_speech",
+)
 
 # vm_id -> (owner, vm_auth_token, monotonic expiry). The token stays
 # in memory only and is never logged.
@@ -126,13 +130,24 @@ async def live(bridge, vm_id, audio=None, source=None, manual=False,
                              screen=True, on_event=on_event, **options)
             from .avatar import output_for
             output = output_for(bridge, audio)
+            started = time.monotonic()
+            reason = "failed"
             try:
                 result = await call.run(audio.frames() if source is None else source, output,
                                         realtime_input=True)
+                reason = (result if isinstance(result, str) and result in CALL_END_REASONS
+                          else "unknown")
                 if isinstance(result, str) and 'no_speech' in result:
                     log_timing('no_speech', manual)
                 return result
+            except asyncio.CancelledError:
+                reason = "cancelled"
+                raise
             finally:
+                logging.info(
+                    'faceboard-muse call_end reason=%s elapsed_s=%.1f manual=%s',
+                    reason, time.monotonic() - started, manual,
+                )
                 if output is not audio:
                     output.finish()
                 if call.cleanup_cancelled:
