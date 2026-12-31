@@ -122,7 +122,14 @@ call and stopped with it: reusing a stopped session, or holding an
 idle transport open, is not a safe SDK contract. Press, detect,
 ready, × (`end_press`), and `no_speech` timestamps are logged as
 `faceboard-muse timing event=... at=... manual=...` lines, which
-systemd captures in the journal. The overlay caption carries the
+systemd captures in the journal. A `faceboard-muse call_end reason=...`
+line records a fixed SDK termination reason and elapsed seconds. It
+helps distinguish the SDK idle/overall deadline, remote stop, end
+of stream, no speech, cancellation, and failure from a display issue.
+Unrecognized SDK values are logged as `unknown`; no transcript,
+identifiers, or SDK error messages are recorded in this line. To check
+an unexpected return to waiting, use `journalctl --user -u faceboard-muse.service`.
+The overlay caption carries the
 transcript only: state (接続中…/通話中/待機中) goes through
 `POST /status`, so a state update never replaces the subtitle.
 Only the newest phrase is published, never the cumulative

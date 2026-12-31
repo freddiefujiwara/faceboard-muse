@@ -9,7 +9,7 @@ from faceboard_muse.live import LiveUnavailable, live, warm_vm, _warm_loop
 
 class TestLive(unittest.IsolatedAsyncioTestCase):
     async def test_live_paths(self):
-        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok','shared','cleanup_error','cleanup_cancelled','avatar'):
+        for case in ('invalid','bad_status','bad_vm','transport_error','call_error','timeout','ok','shared','cleanup_error','cleanup_cancelled','avatar','remote_stop','remote_end','idle_timeout','overall_timeout','no_speech','unknown','cancelled'):
             with self.subTest(case=case):
                 config=Mock(VALID='valid')
                 config.pairing_state.return_value=('invalid' if case=='invalid' else 'valid',{'access_token':'fake','node_id':'node'})
@@ -28,6 +28,12 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                 audio=Mock()
                 audio_mod=Mock(LiveAudio=Mock(return_value=audio))
                 call=Mock(cleanup_error='failed' if case=='cleanup_error' else None,cleanup_cancelled=case=='cleanup_cancelled',run=AsyncMock(side_effect=RuntimeError() if case=='call_error' else None))
+                if case in live_mod.CALL_END_REASONS:
+                    call.run.return_value = case
+                elif case == 'unknown':
+                    call.run.return_value = 'PRIVATE SDK PAYLOAD'
+                elif case == 'cancelled':
+                    call.run.side_effect = asyncio.CancelledError()
                 voice=Mock(TRANSPORT_READY_TIMEOUT_S=1,VoiceCall=Mock(return_value=call))
                 package=types.ModuleType('musegadget')
                 package.__version__='fake'
@@ -59,6 +65,18 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
                         ready.assert_awaited_once()
                         # Manual press: 20s speech window, not 5s.
                         self.assertEqual(voice.VoiceCall.call_args.kwargs['speech_timeout'],20.0)
+                    elif case == 'cancelled':
+                        with self.assertLogs(level='INFO') as logs:
+                            with self.assertRaises(asyncio.CancelledError):
+                                await live(bridge,'vm')
+                        self.assertTrue(any('call_end reason=cancelled' in line
+                                            for line in logs.output))
+                    elif case in (*live_mod.CALL_END_REASONS, 'unknown'):
+                        with self.assertLogs(level='INFO') as logs:
+                            await live(bridge,'vm')
+                        self.assertTrue(any('call_end reason=' + case in line
+                                            and 'elapsed_s=' in line for line in logs.output))
+                        self.assertNotIn('PRIVATE SDK PAYLOAD', '\n'.join(logs.output))
                     elif case=='cleanup_cancelled':
                         with self.assertRaises(asyncio.CancelledError):
                             await live(bridge,'vm')
