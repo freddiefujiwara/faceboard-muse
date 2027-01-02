@@ -376,3 +376,34 @@ class TestAsync(unittest.IsolatedAsyncioTestCase):
         await listen(bridge,Mock(),ButtonDetector(),Mock(return_value=listener),AsyncMock())
         bridge.client.reset_overlay.assert_called()
         self.assertEqual(bridge.client.set_mic.call_args.args,(None,))
+
+
+class TestRelayClient(unittest.TestCase):
+    def test_mic_state_goes_to_relay_and_buttons_kept(self):
+        from faceboard_muse.persistent import OverlayClient
+        states = []
+
+        class FakeRelay:
+            def mic_state(self, state):
+                states.append(state)
+                return True
+
+            def status(self):
+                return {'connected': True}
+
+            def wait_mic(self, timeout=None):
+                return 'start'
+        client = OverlayClient(2525, relay=FakeRelay())
+        client.overlay = lambda: [
+            {'id': 'yes', 'label': 'はい', 'enabled': True},
+            {'id': 'microphone', 'label': 'マイク', 'enabled': True},
+        ]
+        patches = []
+        client.patch = patches.append
+        client.set_mic(True)
+        client.set_mic(False, calling=True)
+        client.set_mic(None)
+        self.assertEqual(states, ['waiting', 'calling', 'waiting'])
+        self.assertEqual([b['id'] for b in patches[0]['buttons']], ['yes', 'microphone'])
+        self.assertTrue(client.has_mic())
+        self.assertTrue(client.wait_press())

@@ -65,3 +65,15 @@ class TestRun(unittest.IsolatedAsyncioTestCase):
     async def test_signal_unavailable(self):
         with patch('faceboard_muse.persistent.OverlayClient'),patch('faceboard_muse.live.persistent_live',new=AsyncMock()),patch.object(asyncio.get_running_loop(),'add_signal_handler',side_effect=NotImplementedError):
             await run(Mock(demo=False,persistent=True,avatar_board=None,wake_word=False,port=2525,vm_id='vm'))
+
+
+class TestRelayUnavailable(unittest.IsolatedAsyncioTestCase):
+    async def test_relay_bind_failure_falls_back(self):
+        relay = Mock()
+        relay.listen.side_effect = OSError('in use')
+        with patch('faceboard_muse.persistent.OverlayClient') as client, \
+                patch('faceboard_muse.relay.LocalRelay', return_value=relay), \
+                patch('faceboard_muse.live.persistent_live', new=AsyncMock()):
+            await run(Mock(demo=False, persistent=True, avatar_board=None,
+                           wake_word=False, port=2525, vm_id='vm'))
+            self.assertIsNone(client.call_args.kwargs['relay'])

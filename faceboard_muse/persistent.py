@@ -17,7 +17,17 @@ CROSS_ENABLE_DELAY_S = 0.8
 
 
 class OverlayClient(FaceboardClient):
-    """The overlay does not depend on the active screen ID."""
+    """The overlay does not depend on the active screen ID.
+
+    The microphone is managed by the connected local relay
+    (faceboard_muse.relay); this client only reports call state
+    and receives presses. Without a relay it falls back to the
+    overlay registration for older faceboard versions.
+    """
+
+    def __init__(self, port=2525, relay=None):
+        super().__init__(port)
+        self.relay = relay
 
     def overlay(self):
         status, body = self.request('GET', '/overlay')
@@ -68,6 +78,29 @@ class OverlayClient(FaceboardClient):
         self.patch({'caption': None, 'avatar': None})
 
     def set_mic(self, enabled, calling=False):
+        if self.relay is not None:
+            if enabled is None:
+                self.relay.mic_state('waiting')
+            elif calling:
+                self.relay.mic_state('calling')
+            else:
+                self.relay.mic_state('waiting')
+            # Compatibility: older faceboard shows this overlay
+            # registration; current faceboard strips it and manages
+            # the button through the relay. Ordinary buttons stay.
+            buttons = [button for button in self.overlay()
+                       if button['id'] not in ('microphone', 'mic')
+                       and button.get('icon') != 'microphone']
+            if enabled is not None:
+                if calling:
+                    buttons.append({'id': 'microphone', 'label': '×',
+                                    'enabled': enabled})
+                else:
+                    buttons.append({'id': 'microphone', 'label': 'マイク',
+                                    'icon': 'microphone',
+                                    'enabled': enabled})
+            self.patch({'buttons': buttons})
+            return
         # Drop every earlier microphone registration, not just the
         # current id: ad-hoc local scripts used id 'mic' (and other
         # ids) with the same icon, and keeping those next to the
@@ -97,9 +130,14 @@ class OverlayClient(FaceboardClient):
         self.patch({'buttons': buttons})
 
     def has_mic(self):
+        if self.relay is not None:
+            return self.relay.status()['connected']
         return any(button['id'] == 'microphone' for button in self.overlay())
 
     def wait_press(self):
+        if self.relay is not None and \
+                self.relay.wait_mic(timeout=0) is not None:
+            return True
         status, body = self.request('GET', '/overlay/wait?timeout=1')
         if status != 200:
             raise FaceboardError('Overlay wait failed')

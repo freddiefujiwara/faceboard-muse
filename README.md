@@ -3,6 +3,18 @@
 This app sends Muse speech text to Faceboard.
 Faceboard keeps its board and buttons. This app changes only the caption.
 
+## Local relay
+
+In persistent mode this adapter is a local server that embeds the
+faceboard-relay protocol kernel (`faceboard_muse/relay.py`).
+Faceboard dials `http://127.0.0.1:8787` and stays connected; the
+microphone button is managed by this local relay, and browser
+operation intents use the same envelope (intent, acceptance
+number, result, state flow) as Dot over https to the ze relay.
+Override the port with `FACEBOARD_RELAY_PORT`; set
+`FACEBOARD_RELAY_TOKEN` to require a bearer token. Only one local
+relay (Muse or Gemini) should listen at a time.
+
 ## Run with npm
 
 Use Node.js 24 or later and Python 3.11 or later.
