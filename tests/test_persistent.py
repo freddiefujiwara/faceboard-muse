@@ -404,6 +404,6 @@ class TestRelayClient(unittest.TestCase):
         client.set_mic(False, calling=True)
         client.set_mic(None)
         self.assertEqual(states, ['waiting', 'calling', 'waiting'])
-        self.assertEqual([b['id'] for b in patches[0]['buttons']], ['yes'])
+        self.assertEqual([b['id'] for b in patches[0]['buttons']], ['yes', 'microphone'])
         self.assertTrue(client.has_mic())
         self.assertTrue(client.wait_press())

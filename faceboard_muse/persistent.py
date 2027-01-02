@@ -85,11 +85,20 @@ class OverlayClient(FaceboardClient):
                 self.relay.mic_state('calling')
             else:
                 self.relay.mic_state('waiting')
-            # Keep ordinary overlay buttons; drop any stale
-            # microphone registration from older adapters.
+            # Compatibility: older faceboard shows this overlay
+            # registration; current faceboard strips it and manages
+            # the button through the relay. Ordinary buttons stay.
             buttons = [button for button in self.overlay()
                        if button['id'] not in ('microphone', 'mic')
                        and button.get('icon') != 'microphone']
+            if enabled is not None:
+                if calling:
+                    buttons.append({'id': 'microphone', 'label': '×',
+                                    'enabled': enabled})
+                else:
+                    buttons.append({'id': 'microphone', 'label': 'マイク',
+                                    'icon': 'microphone',
+                                    'enabled': enabled})
             self.patch({'buttons': buttons})
             return
         # Drop every earlier microphone registration, not just the
@@ -126,8 +135,9 @@ class OverlayClient(FaceboardClient):
         return any(button['id'] == 'microphone' for button in self.overlay())
 
     def wait_press(self):
-        if self.relay is not None:
-            return self.relay.wait_mic(timeout=1) is not None
+        if self.relay is not None and \
+                self.relay.wait_mic(timeout=0) is not None:
+            return True
         status, body = self.request('GET', '/overlay/wait?timeout=1')
         if status != 200:
             raise FaceboardError('Overlay wait failed')
