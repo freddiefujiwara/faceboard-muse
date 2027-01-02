@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import signal
 from pathlib import Path
 from dataclasses import make_dataclass
@@ -21,9 +22,23 @@ async def demo(bridge):
 
 
 async def run(args):
+    relay = None
     if args.persistent:
         from .persistent import OverlayClient
-        client = OverlayClient(args.port)
+        from .relay import LocalRelay
+        # Local relay: faceboard dials http://127.0.0.1:8787
+        # (FACEBOARD_RELAY_PORT overrides). Only one local relay
+        # (Muse or Gemini) should listen at a time.
+        relay = LocalRelay(
+            port=int(os.environ.get('FACEBOARD_RELAY_PORT', '8787')),
+            token=os.environ.get('FACEBOARD_RELAY_TOKEN', ''))
+        try:
+            relay.listen()
+            logging.info('muse-relay listening')
+        except OSError:
+            logging.info('muse-relay unavailable')
+            relay = None
+        client = OverlayClient(args.port, relay=relay)
         if args.avatar_board:
             from .avatar import AvatarBridge
             board = json.loads(Path(args.avatar_board).read_text(encoding='utf-8'))
@@ -54,6 +69,8 @@ async def run(args):
         try:
             bridge.close(clear=not args.demo)
             await worker
+            if relay is not None:
+                relay.close()
         finally:
             if signal_installed:
                 loop.remove_signal_handler(signal.SIGTERM)
